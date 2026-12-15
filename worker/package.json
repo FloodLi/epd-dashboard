@@ -1,0 +1,20 @@
+{
+  "name": "epd-dashboard-worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "tsc --noEmit",
+    "test": "node --test test/*.test.mjs",
+    "preview": "node scripts/build-preview.mjs",
+    "build:public": "node scripts/build-public.mjs",
+    "glyphs": "node scripts/gen-glyphs.mjs ../EPD-nRF5-selfuse/tools/fonts/wenquanyi_12ptb.bdf scripts/charset-weather.txt src/render/glyphs.ts",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.0.0",
+    "typescript": "^5.0.0",
+    "wrangler": "^4.0.0"
+  }
+}

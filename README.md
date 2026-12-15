@@ -16,7 +16,7 @@
 └───────────────────────────┘                └──────────────┘                    └──────────────────────────┘         └──────────┘
 ```
 
-- **Cloudflare Worker**（`worker/`，规划中）：渲染 648×480 三色画面、管理设备台账、定时任务、WebSocket 长连接与多屏串行推送队列、Web 管理页。
+- **Cloudflare Worker**（`worker/`，Phase 3 代码已实现）：渲染 648×480 三色画面、管理设备台账、定时任务、WebSocket 长连接与多屏串行推送队列、Web 管理页（台账管理 + 预览 + Web Bluetooth 直推）。
 - **esp32c3**（`esp32/`，规划中）：BLE central + WebSocket client，把 Worker 下发的位图经 GATT 写入 nRF52811。
 - **EPD-nRF5-selfuse**（`EPD-nRF5-selfuse/`，已有固件）：nRF52811 固件与墨水屏驱动，支持日历、时钟、图片模式及 BLE OTA。
 - **Web Bluetooth**：`EPD-nRF5-selfuse/html/` 提供浏览器端上位机，可在 Chrome / Edge / Bluefy 中直连屏幕传图。
@@ -50,8 +50,12 @@ epd-dashboard/
 ├── EPD-nRF5-selfuse/         ← nRF52811 固件仓库（含 Web Bluetooth 前端）
 ├── esp32/                    ← esp32c3 网关工程（当前为空，规划中）
 │   └── AGENT.md              ← 网关契约与实现红线
-├── worker/                   ← Cloudflare Worker 工程（当前为空，规划中）
-│   └── AGENT.md              ← Worker 契约、架构与开发约定
+├── worker/                   ← Cloudflare Worker 工程（Phase 3 代码已实现）
+│   ├── AGENT.md              ← Worker 契约、架构与开发约定
+│   ├── schema.sql            ← D1 建表脚本
+│   ├── public/               ← 管理页（index.html / app.js / style.css）、preview.html、生成产物 js/
+│   ├── scripts/              ← 字形表 / 预览 / 浏览器同构模块生成脚本
+│   └── src/                  ← 渲染/彩云客户端/BLE 直推 + 服务端（D1 API、DO 队列、WS 协议、Cron）
 ```
 
 ---
@@ -61,12 +65,12 @@ epd-dashboard/
 | 模块 | 状态 | 说明 |
 |---|---|---|
 | `EPD-nRF5-selfuse/` 固件 | 已有基础与 CI | 日历/时钟/图片模式、BLE 协议、OTA；新增屏幕与修复按 `Doc/` 计划推进 |
-| `worker/` | 规划中（空目录） | Phase 0~5 计划已完成，尚未创建源码；见 [`Doc/PLAN-Worker.md`](./Doc/PLAN-Worker.md) |
+| `worker/` | Phase 3 代码已实现，待部署/真机验证 | 渲染/weather 模板/彩云归一化 + 服务端（D1 schema、`/api/devices`、`/api/refresh`、`/api/status`、`/api/weather`、`/api/preview`、`/api/scan`、Gateway DO 串行队列、WS 协议、`scheduled`）+ 管理页与 Web Bluetooth 直推（`public/`、`src/ble/`）；单测 40/40 通过；`tsc --noEmit`/`wrangler dev`/云端 D1 建表与真实浏览器直推待验证；见 [`Doc/PLAN-Worker.md`](./Doc/PLAN-Worker.md) |
 | `esp32/` | 规划中（空目录） | WS 协议契约已由 `Doc/PLAN-Worker.md` §7 定死，专项固件计划待立项；见 [`esp32/AGENT.md`](./esp32/AGENT.md) |
 | P1 5.83" UC8179 | 待上机验证 / 修复中 | 分页显示问题修复计划见 [`Doc/PLAN-UC8179-583-display-fix.md`](./Doc/PLAN-UC8179-583-display-fix.md) |
 | P4 2.9" SSD1608 | 计划中 | 时钟 + 局部刷新实施计划见 [`Doc/PLAN-SSD1608-290-clock-partial.md`](./Doc/PLAN-SSD1608-290-clock-partial.md) |
 
-Worker 计划分阶段推进：**Phase 0** 工程骨架与渲染原语 → **Phase 1** weather 模板与彩云接入 → **Phase 2** D1 / DO / Cron / WS 服务端 → **Phase 3** 管理页与 Web Bluetooth 直推 → **Phase 4** 端到端联调（依赖 esp32c3）→ **Phase 5** 其余模板与收尾。
+Worker 计划分阶段推进：**Phase 0** 工程骨架与渲染原语 → **Phase 1** weather 模板与彩云接入 → **Phase 2** D1 / DO / Cron / WS 服务端 → **Phase 3** 管理页与 Web Bluetooth 直推（代码已实现，待浏览器/真机验证）→ **Phase 4** 端到端联调（依赖 esp32c3）→ **Phase 5** 其余模板与收尾。
 
 ---
 

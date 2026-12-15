@@ -3,7 +3,7 @@
 本文件面向在 `worker/` 目录中工作的 AI 编码智能体与开发者，定义该目录的职责边界、已冻结的跨端契约与实现红线。
 实施细节（版式坐标、颜色映射、阶段任务）以 [`../Doc/PLAN-Worker.md`](../Doc/PLAN-Worker.md) 为准。
 
-> 当前状态：**空目录，规划阶段**（`Doc/PLAN-Worker.md` §12 总体进度 0 / 6 阶段，尚未创建任何源码）
+> 当前状态：**Phase 3 代码已实现**（Phase 0 渲染原语/字形表、Phase 1 weather 模板与彩云归一化/预览、Phase 2 D1/DO/API/WS 协议/队列、Phase 3 管理页 + Web Bluetooth 直推已完成；`npm test` 40/40 通过；`tsc --noEmit`、`wrangler dev`、云端 D1 建表/secret 与真实浏览器/真机直推待验证）
 > 上级文档：[`../AGENT.md`](../AGENT.md)（项目总览，§7 为单 Worker 架构决策）
 > 实施计划：[`../Doc/PLAN-Worker.md`](../Doc/PLAN-Worker.md)
 > 固件契约：[`../EPD-nRF5-selfuse/AGENT.md`](../EPD-nRF5-selfuse/AGENT.md)
@@ -106,7 +106,7 @@ red   = Uint8Array(height * byteWidth)           // 38,880 B
 | S→C | `scan` | `durationMs` |
 
 **判据**：只有 `stage === "refreshed"` 才算这块屏画完，队列才放行下一块。
-`jobId` 由 Worker 生成（`crypto.randomUUID()`），重发不变；esp32c3 靠 jobId 幂等去重。
+`jobId` 由 Worker 生成（`crypto.randomUUID()` 去连字符取前 8 位大写十六进制，正好填满二进制帧 8 字节 ASCII 字段），重发不变；esp32c3 靠 jobId 幂等去重。
 
 ### 2.5 彩云天气 API
 
@@ -115,6 +115,13 @@ red   = Uint8Array(height * byteWidth)           // 38,880 B
 - `token` 只从 **`env.CAIYUN_TOKEN`**（`wrangler secret put`）读取，**绝不入库、不进前端**。
 - `minutely` 仅企业套餐返回；`probability` 字段可用性随套餐变化 → 按 `Doc/PLAN-Worker.md` §4.4 四级降级链处理，`null` 时版式自动让位。
 - 屏上绝不显示英文报错；失败保留上一帧（不刷新）优于刷出 `ERROR`。
+
+### 2.6 管理页取数与同构产物
+
+- `GET /api/weather?alias=<别名>` 或 `?city=北京&lon=…&lat=…` 返回 `WeatherVM` JSON（时间字段为 epoch ms）：
+  `{ ok: true, source: 'caiyun' | 'sample', weather }`。彩云 token 仍只在 Worker 内使用；无 token / 坐标 / 请求失败回退示例数据，响应中绝不出现 token。
+- 浏览器端用同构模块渲染预览与直推：`src/render/*`、`src/weather/{types,json}.ts`、`src/ble/*` 由 `scripts/build-public.mjs`（Node 内置 `stripTypeScriptTypes`，零依赖）生成到 `public/js/`，相对 import 的 `.ts` 改写为 `.js`。**改完同构模块必须运行 `npm run build:public`**。
+- Web Bluetooth 直推：`src/ble/session.ts` 的 `EpdBleSession` 按 `html/js/main.js` 时序发送 `INIT → WRITE_IMAGE(黑面, 'bw') → WRITE_IMAGE(红面, 'red') → REFRESH`，流控为每 50 个无响应写插 1 个带响应写；`REFRESH` 后无 BUSY 回执通道，页面只提示等待约 2~3 s。
 
 ---
 
@@ -173,39 +180,58 @@ worker/
 ├── package.json                # 仅 devDependencies：wrangler、typescript、@cloudflare/workers-types
 ├── tsconfig.json
 ├── schema.sql                  # D1 建表
+├── test/
+│   ├── phase0.test.mjs         # 位平面比对 + 字形生成器单测（node --test）
+│   ├── phase1.test.mjs         # 彩云归一化/降级/重试 + 天气版式/图标/字形覆盖
+│   ├── phase2.test.mjs         # 协议/设备 CRUD/PNG/队列状态机/Gateway 串行/重试/重连/路由/Cron
+│   └── phase3.test.mjs         # RLE 等价/模拟固件 BLE 会话/预览/天气 JSON//api/weather/产物同步
 ├── scripts/
 │   ├── gen-glyphs.mjs          # 离线：BDF / Unifont-HEX → 字形表 TS（提交产物）
+│   ├── build-preview.mjs       # 生成纯净假数据预览 public/preview.html
+│   ├── build-public.mjs        # 生成 public/js/（同构 TS → 浏览器 ESM，零依赖）
 │   ├── charset-weather.txt     # 预置城市名等字符集
 │   └── fetch-font.sh           # 说明用，不自动跑
 ├── public/                     # 静态资源（管理页）
-│   ├── index.html
+│   ├── index.html              # 管理页：台账 / 队列状态 / 预览 / Web Bluetooth 直推
 │   ├── preview.html            # 本地假数据预览
-│   ├── app.js                  # UI + 预览 + Web Bluetooth 直推
-│   └── style.css
+│   ├── app.js                  # UI + 预览 + Web Bluetooth 连接/推送
+│   ├── style.css
+│   └── js/                     # ★ 生成产物：src/render、src/weather/{types,json}、src/ble → 浏览器 ESM
 └── src/
     ├── index.ts                # fetch 分流 + scheduled + 导出 Gateway
+    ├── env.ts                  # 绑定类型（DB / GATEWAY / ASSETS / secret）
     ├── api/
+    │   ├── http.ts             # JSON 响应 / 请求体工具
     │   ├── devices.ts          # /api/devices CRUD（D1）
-    │   ├── refresh.ts          # /api/refresh
+    │   ├── refresh.ts          # /api/refresh 立即入队
+    │   ├── weather.ts          # /api/weather：WeatherVM JSON（管理页取数，失败回退示例）
     │   └── preview.ts          # /api/preview（PNG）
-    ├── do/gateway.ts           # class Gateway extends DurableObject
-    ├── queue/dispatcher.ts     # 串行队列状态机
+    ├── do/gateway.ts           # Gateway Durable Object（WS hibernation + 渲染 + 队列宿主）
+    ├── queue/dispatcher.ts     # 串行队列状态机 + 持久化 + 超时重试
     ├── ws/protocol.ts          # WS 消息类型 + 编解码（与 esp32 共享）
     ├── render/                 # ★ 同构：Worker 与浏览器共用
     │   ├── canvas.ts           # Bitmap 原语 + toPlanes()
+    │   ├── ascii5x7.ts         # 手写 ASCII 5×7 点阵（num8 + 缺字兜底）
     │   ├── glyphs.ts           # 生成产物：中文/数字点阵表
-    │   ├── icons.ts            # 天气/电池/箭头位图
+    │   ├── icons.ts            # 天气/箭头位图（battery 备用）
+    │   ├── planes.ts           # 三色位平面 → RGBA（预览 canvas）
     │   └── templates/
     │       ├── weather.ts      # 5.83" 天气版式
     │       └── index.ts        # 模板注册表
-    ├── ble/rle.ts              # RLE 压缩 + 按码边界分块（浏览器端 BLE）
+    ├── ble/                    # ★ 浏览器 Web Bluetooth 直推（纯逻辑，可 Node 单测）
+    │   ├── rle.ts              # RLE 压缩 + 按码边界分块 + 解码校验
+    │   ├── commands.ts         # UUID / 命令 / epd_config_t / 通知解析
+    │   ├── session.ts          # EpdBleSession：握手、双平面分块与流控、REFRESH
+    │   └── compat.ts           # Web Bluetooth 兼容性提示（Safari / iOS）
     └── weather/
         ├── caiyun.ts           # 彩云客户端 + 字段归一化
-        └── types.ts
+        ├── types.ts
+        ├── json.ts             # WeatherVM ↔ JSON（epoch ms）
+        └── sample.ts           # 示例天气数据（无 token / 失败回退）
 ```
 
 D1 主表 `devices`：主键 `alias`（`[a-z0-9_-]{1,32}`）、`name`、`adv_name`（唯一索引）、`mac`、
-`model_id`、`width`、`height`、`color`、`template`、`location_name/lon/lat`、`voltage_note`、
+`model_id`、`width`、`height`、`color`、`template`、`location_name/lon/lat`、
 `sort_order`、`enabled`、`created_at/updated_at`（完整 DDL 见 `Doc/PLAN-Worker.md` §6.2）。
 
 ---
@@ -221,7 +247,7 @@ D1 主表 `devices`：主键 `alias`（`[a-z0-9_-]{1,32}`）、`name`、`adv_nam
 5. **缺字兜底必须保留**：未知码点画 `□` 并告警；字符集预置全国地级市名，避免运行时城市名空白。
 6. **版式以 `Doc/PLAN-Worker.md` §4 为准**：4.2"（400×300）→ 5.83"（648×480）是重排不是等比放大；
    元素坐标、折线换算、降级链全部按该节实现。
-7. **电压不可读**：固件无 GATT 命令读回电池电压，只能渲染 `voltage_note` 手填值；留空则整块电池区不画，主体右移 40 px。
+7. **电量区留白**：顶栏右上角（x≈576..642，y 8..38）由 nRF52811 固件本地读取电压并绘制；Worker 不渲染电压/电池图标、不存 `voltage_note`，渲染时该区域留白，星期固定画在 x=528。
 
 ---
 
@@ -231,8 +257,10 @@ D1 主表 `devices`：主键 `alias`（`[a-z0-9_-]{1,32}`）、`name`、`adv_nam
   在 Cloudflare 控制台 / 另一台机器执行。
 - 每阶段按 `Doc/PLAN-Worker.md` §10 的交付物与 DoD 验收，并同步勾选 §10 与 §12 进度表。
 - 最低验证组合：
+  - `npm test`（当前 40/40：Phase 0~3 全部单测，含 Node 模拟 esp32c3 全流程、D1/SQLite 适配、模拟 nRF52811 的 BLE 直推全流程）；
   - `toPlanes()` 与 `html/js/dithering.js` 的 `processImageData(..., 'threeColor')` 逐字节比对；
   - `src/ble/rle.ts` 与 `html/js/rle.js` 逐字节等价测试；
+  - 改动同构模块后运行 `npm run build:public`，`phase3.test.mjs` 会校验 `public/js/` 与 `src/` 同步；
   - 类型检查（`tsc --noEmit`，在有依赖的环境执行）；
   - 模拟 esp32c3（`wscat` / Node 脚本）跑通 `hello → job → 二进制帧 → ack(refreshed)`；
   - 管理页在 Chrome/Edge（桌面）或 Bluefy（iOS）验证 Web Bluetooth；Safari 需提示。
@@ -249,7 +277,7 @@ D1 主表 `devices`：主键 `alias`（`[a-z0-9_-]{1,32}`）、`name`、`adv_nam
 4. **不改 `EPD-nRF5-selfuse/` 下任何固件代码**；不声称在本地部署或构建验证过。
 5. **不单方面修改 WS 协议 / 二进制帧布局 / BLE 命令契约**；改动必须同步 `esp32/` 与固件参考实现。
 6. **不恢复 P2 相册到公网 Worker**；不删除 `.workbuddy/`。
-7. **不手改生成物**（`src/render/glyphs.ts` 等）；不引入需要安装的运行时渲染依赖。
+7. **不手改生成物**（`src/render/glyphs.ts`、`public/js/**` 等）；`public/js/` 由 `npm run build:public` 从 `src/` 生成；不引入需要安装的运行时渲染依赖。
 8. 计划文档留在 `../Doc/`，不提交 GitHub；本目录的源码/配置归属待确认后按项目约定提交。
 
 ---
@@ -265,5 +293,6 @@ D1 主表 `devices`：主键 `alias`（`[a-z0-9_-]{1,32}`）、`name`、`adv_nam
 | 查 D1 表结构 | `../Doc/PLAN-Worker.md` §6.2 |
 | 查队列状态机与超时 | `../Doc/PLAN-Worker.md` §8 |
 | 查 BLE 命令 / RLE / 三色打包参考实现 | `../EPD-nRF5-selfuse/AGENT.md` §5.2~5.3、`html/js/{main,rle,dithering}.js` |
+| 查管理页 BLE 直推逻辑（握手 / 流控 / 分块） | `src/ble/{session,commands,rle,compat}.ts`、`public/app.js` |
 | 查彩云 API 契约 | `../refs/彩云API.md` |
 | 查版式原稿 | `../refs/images/weather-42.png` 等 `*-42.png` |

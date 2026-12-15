@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>epd-dashboard · 管理页</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div>
+    <h1>epd-dashboard</h1>
+    <p class="sub">Cloudflare Worker · 墨水屏设备管理与 Web Bluetooth 直推（5.83" 648×480 三色）</p>
+  </div>
+  <div class="pills">
+    <span id="gw-pill" class="pill">网关状态未知</span>
+    <span id="clock-pill" class="pill">—</span>
+  </div>
+</header>
+
+<main>
+  <section class="card" id="devices-card">
+    <div class="card-head">
+      <h2>设备台账</h2>
+      <div class="actions">
+        <button id="btn-reload-devices" type="button">重新加载</button>
+        <button id="btn-refresh-all" type="button">刷新全部启用设备</button>
+        <button id="btn-add" type="button" class="primary">+ 添加设备</button>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table id="device-table">
+        <thead>
+          <tr>
+            <th>别名</th>
+            <th>名称</th>
+            <th>广播名</th>
+            <th>MAC</th>
+            <th>型号</th>
+            <th>模板</th>
+            <th>位置</th>
+            <th>状态</th>
+            <th>排序</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody id="device-tbody"></tbody>
+      </table>
+    </div>
+    <p id="devices-empty" class="hint" hidden>暂无设备，点击「添加设备」录入第一块屏。</p>
+  </section>
+
+  <section class="card" id="editor-card" hidden>
+    <div class="card-head">
+      <h2 id="editor-title">添加设备</h2>
+    </div>
+    <form id="device-form" class="grid-form" novalidate>
+      <label>别名 alias *（小写字母 / 数字 / _ / -）
+        <input id="f-alias" name="alias" required maxlength="32" pattern="[a-z0-9_-]{1,32}" placeholder="p1" autocomplete="off">
+      </label>
+      <label>显示名称 *
+        <input id="f-name" name="name" required maxlength="64" placeholder="客厅大屏" autocomplete="off">
+      </label>
+      <label>广播名 adv_name（NRF_EPD_XXXX）
+        <input id="f-adv-name" name="adv_name" maxlength="13" placeholder="NRF_EPD_ABCD" autocomplete="off">
+      </label>
+      <label>MAC（可选，esp32c3 扫描补全）
+        <input id="f-mac" name="mac" maxlength="17" placeholder="AA:BB:CC:DD:EE:FF" autocomplete="off">
+      </label>
+      <label>型号
+        <select id="f-model-id" name="model_id">
+          <option value="16">0x10 · 5.83" 648×480 三色 UC8179</option>
+          <option value="17">0x11 · 5.83" 648×480 黑白 UC8179</option>
+        </select>
+      </label>
+      <label>模板
+        <select id="f-template" name="template">
+          <option value="weather">weather（5.83" 天气）</option>
+        </select>
+      </label>
+      <label>地点名称（用于天气城市）
+        <input id="f-location-name" name="location_name" maxlength="64" placeholder="北京" autocomplete="off">
+      </label>
+      <label>经度（可选，-180~180）
+        <input id="f-location-lon" name="location_lon" type="number" step="0.0001" min="-180" max="180" placeholder="116.4074">
+      </label>
+      <label>纬度（可选，-90~90）
+        <input id="f-location-lat" name="location_lat" type="number" step="0.0001" min="-90" max="90" placeholder="39.9042">
+      </label>
+      <label>排序（小的在前）
+        <input id="f-sort-order" name="sort_order" type="number" step="1" value="0">
+      </label>
+      <label class="check">
+        <input id="f-enabled" name="enabled" type="checkbox" checked>
+        启用（参与定时刷新与「刷新全部」）
+      </label>
+      <div class="form-actions">
+        <button id="btn-save" type="submit" class="primary">保存</button>
+        <button id="btn-cancel-edit" type="button">取消</button>
+      </div>
+    </form>
+    <p id="form-error" class="error" hidden></p>
+  </section>
+
+  <section class="card" id="queue-card">
+    <div class="card-head">
+      <h2>队列 / 网关状态</h2>
+      <div class="actions">
+        <button id="btn-status" type="button">刷新状态</button>
+      </div>
+    </div>
+    <div id="queue-summary"></div>
+    <div id="queue-pending"></div>
+  </section>
+
+  <section class="card" id="ble-card">
+    <div class="card-head">
+      <h2>手动刷屏（Web Bluetooth 直连 nRF52811）</h2>
+    </div>
+    <div id="ble-compat" class="notice" hidden></div>
+
+    <div class="ble-grid">
+      <div class="ble-controls">
+        <label>数据来源（设备台账，取城市 / 模板）
+          <select id="ble-source">
+            <option value="">临时示例（北京）</option>
+          </select>
+        </label>
+        <label>模板
+          <select id="ble-template">
+            <option value="weather">weather（5.83" 天气）</option>
+          </select>
+        </label>
+        <div class="btn-row">
+          <button id="btn-render" type="button">① 生成预览</button>
+          <button id="btn-ble-connect" type="button">② 连接附近的屏幕</button>
+        </div>
+        <div class="btn-row">
+          <button id="btn-ble-disconnect" type="button" disabled>断开</button>
+          <button id="btn-ble-push" type="button" class="primary" disabled>③ 推送到屏幕</button>
+        </div>
+        <p id="ble-conn-state" class="conn-state">未连接</p>
+        <p id="push-progress" class="hint"></p>
+        <p class="hint">直推按 0x10（三色 648×480）协议写入黑 / 红位平面并全刷；流程与固件自带上位机一致，刷新完成前请不要操作屏幕。</p>
+      </div>
+
+      <div class="preview-wrap">
+        <canvas id="ble-canvas" width="648" height="480"></canvas>
+        <p id="preview-caption" class="hint">尚未生成预览</p>
+      </div>
+    </div>
+
+    <div class="log-wrap">
+      <div class="log-head">
+        <span>日志</span>
+        <button id="btn-clear-log" type="button" class="small">清空</button>
+      </div>
+      <div id="ble-log" class="log" aria-live="polite"></div>
+    </div>
+  </section>
+</main>
+
+<div id="toast" class="toast" hidden></div>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

@@ -52,7 +52,7 @@ Cloudflare Worker  ⇄WebSocket⇄  esp32c3  ⇄BLE GATT⇄  nRF52811  ⇄SPI⇄
 
 | 路径 | 现状 |
 |---|---|
-| `worker/` | **空目录**（本计划产出） |
+| `worker/` | Phase 0~3 已实现（渲染原语/weather 模板/彩云客户端 + 服务端 D1/DO/API/WS 协议 + 管理页/Web Bluetooth 直推） |
 | `esp32/` | **空目录**（另起计划） |
 | `refs/images/` | 8 张 400×300 模板 + `photo-398.png` |
 | `refs/彩云API.md` | 彩云 v2.6 综合接口文档（已读，120 行） |
@@ -184,16 +184,23 @@ worker/
 ├── schema.sql                       # D1 建表
 ├── scripts/
 │   ├── gen-glyphs.mjs              # 离线：BDF → 字形表 TS（提交产物）
+│   ├── build-preview.mjs           # 生成 public/preview.html（假数据静态预览）
+│   ├── build-public.mjs            # 生成 public/js/（同构 TS → 浏览器 ESM，零依赖）
+│   ├── charset-weather.txt         # 预置城市名字符集
 │   └── fetch-font.sh               # 说明用，不自动跑（本机不装依赖）
 ├── public/                          # 静态资源（管理页）
-│   ├── index.html
-│   ├── app.js                       # 浏览器端：UI + 渲染预览 + Web Bluetooth
-│   └── style.css
+│   ├── index.html                  # 管理页：台账 / 队列状态 / 预览 / Web Bluetooth 直推
+│   ├── app.js                       # UI 逻辑 + Web Bluetooth 连接/推送
+│   ├── style.css
+│   ├── js/                         # ★ 生成产物：src/render、src/weather/{types,json}、src/ble → ESM
+│   ├── preview.html                # 本地假数据预览
+│   └── preview.png
 └── src/
     ├── index.ts                     # fetch 分流 + scheduled + 导出 Gateway DO
     ├── api/
     │   ├── devices.ts               # /api/devices CRUD（D1）
     │   ├── refresh.ts               # /api/refresh 立即推送
+    │   ├── weather.ts               # /api/weather 返回 WeatherVM JSON（管理页同构渲染/直推取数）
     │   └── preview.ts               # /api/preview 返回 PNG（调试用）
     ├── do/
     │   └── gateway.ts               # class Gateway extends DurableObject
@@ -204,15 +211,22 @@ worker/
     ├── render/                       # ★ 同构：Worker 与浏览器共用
     │   ├── canvas.ts                # Bitmap 原语（fill/line/rect/text/bitmap）
     │   ├── glyphs.ts                # 生成产物：中文/数字点阵表
-    │   ├── icons.ts                 # 图标位图（天气/电池/箭头…）
+    │   ├── ascii5x7.ts              # 手写 ASCII 5×7 点阵（num8 / 缺字兜底）
+    │   ├── icons.ts                 # 图标位图（天气/箭头；battery 备用）
+    │   ├── planes.ts                # 位平面 → RGBA（预览 canvas）
     │   └── templates/
     │       ├── weather.ts           # 5.83" 天气版式
     │       └── index.ts             # 模板注册表
-    ├── ble/
-    │   └── rle.ts                   # RLE 压缩 + 按码边界分块（浏览器端 BLE 用）
+    ├── ble/                          # ★ 浏览器 Web Bluetooth 直推（纯逻辑，可 Node 单测）
+    │   ├── rle.ts                   # RLE 压缩 + 按码边界分块 + 解码校验
+    │   ├── commands.ts              # UUID / 命令 / epd_config_t / 通知解析
+    │   ├── session.ts               # 握手、WRITE_IMAGE 分块与流控、REFRESH
+    │   └── compat.ts                # Web Bluetooth 兼容性提示（Safari / iOS）
     └── weather/
         ├── caiyun.ts                # 彩云客户端 + 字段归一化
-        └── types.ts
+        ├── types.ts
+        ├── json.ts                  # WeatherVM ↔ JSON（epoch ms）
+        └── sample.ts                # 示例天气数据（无 token / 失败回退）
 ```
 
 ### 2.2 状态归属
@@ -231,7 +245,9 @@ worker/
 | `GET/POST/PATCH/DELETE /api/devices` | D1 CRUD（`run_worker_first` 保护） |
 | `POST /api/refresh` | 指定别名立即入队 |
 | `GET /api/status` | 队列 / 在线状态快照（调试） |
+| `GET /api/weather?alias=…` 或 `?city=北京&lon=…&lat=…` | 返回归一化 WeatherVM JSON（管理页同构渲染/直推取数；无 token/失败回退示例数据） |
 | `GET /api/preview?template=weather&…` | 返回 1bpp 位图转 PNG，本地看效果 |
+| `POST/GET /api/scan` | 通过网关扫描附近设备 / 读取上次 `scan_result`（管理页路径 B） |
 | `*` | `env.ASSETS`（管理页） |
 
 ---
@@ -334,7 +350,8 @@ const SUN = bitmap(`
 `);
 ```
 
-首批需要：`sun` / `moon`（月牙，红黑双色）/ `cloud` / `cloudSun` / `rain` / `snow` / `thunder` / `fog` / `battery` / `arrow`。
+首批需要：`sun` / `moon`（月牙，红黑双色）/ `cloud` / `cloudSun` / `rain` / `snow` / `thunder` / `fog` / `arrow`。
+`battery` 图标保留备用：右上角电量区由 nRF52811 固件本地绘制（见 §4.5），Worker 模板不使用。
 
 > 月牙在模板里是**红色填充 + 黑色描边**，用两图层叠加实现（先 `RED` 实心，再 `BLACK` 描边）。
 
@@ -357,7 +374,7 @@ const SUN = bitmap(`
 
 ```
 ┌──────────────────────────────────────────────────────────────────────┐ 0
-│ 北京  更新于 10:15                    10月9日  星期五   4.0V ▮▮▮  │ 8..38   顶栏
+│ 北京  更新于 10:15                    10月9日  星期五   （电量留白）│ 8..38   顶栏
 ├──────────────────────────────────────────────────────────────────────┤ 44      分隔线
 │                                                                      │
 │  ◗◗          ┌────┐┌────┐  °C        明天   ☀   14~27°C           │ 56..190
@@ -385,8 +402,8 @@ const SUN = bitmap(`
 | 2 | 更新时间 | 96, 14 | `cn16` @ 12 | 更新于 10:15 | 渲染时刻（本地时区） |
 | 3 | 日期 | 430, 10 | `cn16` @ 16 | 10月9日 | `now` |
 | 4 | 星期 | 528, 10 | `cn16` @ 16 | 星期五 | `now` |
-| 5 | 电压 | 600, 12（右对齐） | `num16` @ 12 | 4.0V | ⚠️ 见 4.5 |
-| 6 | 电池图标 | 614, 10 | 28×14 | ▮▮▮ | 同 5 |
+| 5 | 电量区（留白） | ~576..642, 8..38 | — | （白） | 见 4.5：nRF52811 固件本地绘制 |
+| 6 | 电池图标 | — | — | 不渲染 | 见 4.5（`battery` 图标仅保留备用） |
 | 7 | 天气图标 | 20, 62 | 84×84 | 月牙 | `realtime.skycon` |
 | 8 | 大温度 | 122, 58 | `num16` @ scale 4（64×64/字） | 20 | `round(realtime.temperature)` |
 | 9 | 单位 | 232, 104 | `cn16` @ 18 | °C | 常量 |
@@ -434,13 +451,11 @@ const xOf = (h: number) => Math.round(X0 + h / 17 * (X1 - X0));   // h = 0..17
 **实现**：`normalizeWeather()` 输出 `{ precipNowPct: number | null, precipHourly: (number|null)[] }`；
 `null` 时版式自动让位（不画柱子、行高压缩 1 行）。
 
-### 4.5 电池电压的缺口（**已确认不可读**）
+### 4.5 右上角电量区（**留白，由固件本地绘制**）
 
-- 固件 `EPD_ReadVoltage()` 只在 `epd_gui_update` 内部用，**没有任何 GATT 命令能读回**（`EPD/EPD_service.c` 全表核对）。
-- 用户已否决改固件 ⇒ Worker / 浏览器都拿不到真实电压。
-
-**方案**：`devices` 表加 `voltage_note TEXT`（手填，如 `"4.0V"`），留空则**整块电池区域不渲染**，主体右移 40 px。
-后续若 esp32c3 能通过其它途径（如 BLE 的 DFU 服务或自建特征）拿到，再补。
+- nRF52811 固件**本地读取电池电压并绘制电量显示**（电压文案 + 电池图标），位置在屏幕右上角。
+- Worker 渲染 weather 模板时，顶栏右侧（约 x 576..642，y 8..38）**整块留白**：不传、不存、也不渲染电压与电池图标；星期文本固定画在 x=528（止于 576）。
+- `devices` 表不再需要 `voltage_note` 字段，管理页不提供手填电压。
 
 ### 4.6 天空状况映射（`skycon` → 中文 + 图标）
 
@@ -571,7 +586,6 @@ CREATE TABLE IF NOT EXISTS devices (
   location_name TEXT,
   location_lon  REAL,
   location_lat  REAL,
-  voltage_note  TEXT,                    -- 见 4.5
   sort_order    INTEGER NOT NULL DEFAULT 0,
   enabled       INTEGER NOT NULL DEFAULT 1,
   created_at    INTEGER NOT NULL,
@@ -617,6 +631,7 @@ export default {
     if (url.pathname === '/api/devices') return handleDevices(req, env);
     if (url.pathname === '/api/refresh') return handleRefresh(req, env);
     if (url.pathname === '/api/status')  return handleStatus(env);
+    if (url.pathname === '/api/weather') return handleWeather(req, env);
     if (url.pathname === '/api/preview') return handlePreview(req, env);
     return env.ASSETS.fetch(req);
   },
@@ -646,10 +661,13 @@ export { Gateway } from './do/gateway';
 ```
 偏移  长度  含义
 0     1     0xA1                  魔数
-1     8     jobId（ASCII，左对齐补 \0）
+1     8     jobId（8 字节 ASCII，左对齐补 \0）
 9     1     plane：'B' = 黑面 0x42，'R' = 红面 0x52
 10    N     平面原始字节（648×480 → 81×480 = 38,880 B）
 ```
+
+> `jobId` 由 `crypto.randomUUID()` 去掉连字符后取前 8 位大写十六进制（如 `A1B2C3D4`），
+> 正好放进 8 字节字段；控制消息 `id` 与二进制帧头部使用同一个 8 字符 jobId。
 
 单帧 38,890 B，远低于 DO WebSocket 单条消息上限（1 MiB）。
 
@@ -706,7 +724,7 @@ export { Gateway } from './do/gateway';
 
 ### 7.5 幂等
 
-- `jobId` 由 Worker 生成（`crypto.randomUUID()`），**同一个 job 重发时 jobId 不变**
+- `jobId` 由 Worker 生成（`crypto.randomUUID()` 派生 8 位大写十六进制，适配二进制帧 8 字节字段），**同一个 job 重发时 jobId 不变**
 - esp32c3 收到已完成的 `jobId` 直接回 `refreshed`，不重传
 - 断线重连后 Worker **重发 in-flight job**，esp32c3 靠 jobId 去重
 
@@ -847,8 +865,16 @@ async alarm()    { /* 检查超时 → 重试或失败 → dispatch() */ }
 
 ### 9.4 预览
 
-- 管理页用 `<canvas>` 把 `Bitmap.toPlanes()` 反解成 RGBA 画出来（`dithering.js:decodeProcessedData` 有现成实现可移植）
+- 管理页用 `<canvas>` 把 `Bitmap.toPlanes()` 经 `src/render/planes.ts` 的 `planesToRgba()` 反解成 RGBA 画出来（白 / 黑 / 红配色与 `/api/preview` PNG 一致）
 - 也可 `GET /api/preview?template=weather&city=北京` 返回 PNG（Worker 里手写 PNG 编码器，~60 行，用 `DecompressionStream`/`CompressionStream('deflate')`）
+
+### 9.5 实现落点（Phase 3）
+
+- **页面**：`public/index.html` + `public/app.js` + `public/style.css` —— 设备台账增删改 / 单块或全部刷新 / 队列与网关状态轮询（5 s）/ 预览 canvas / Web Bluetooth 直推 / 日志面板。
+- **取数**：管理页先请求 `GET /api/weather?alias=<设备别名>`（或 `?city=北京`）拿到归一化 `WeatherVM` JSON（`src/weather/json.ts` 序列化，时间为 epoch ms）；彩云 token 仍只在 Worker 内使用，无 token 或请求失败回退 `src/weather/sample.ts` 示例数据（`source=sample`），前端不感知 token。
+- **同构产物**：`scripts/build-public.mjs` 用 Node 内置 `module.stripTypeScriptTypes`（零依赖）把 `src/render/*`、`src/weather/{types,json}.ts`、`src/ble/*` 转成浏览器 ESM 输出到 `public/js/`，并把相对 import 的 `.ts` 后缀改写为 `.js`。改动这些同构模块后运行 `npm run build:public`；`phase3.test.mjs` 会对比磁盘产物与源文件一致性。
+- **BLE 会话**：`src/ble/session.ts`（`EpdBleSession`）封装 `INIT → 收到 mtu/rle → writeImage(black,'bw') → writeImage(red,'red') → REFRESH`，流控与 `html/js/main.js` 一致（每 50 个无响应写插 1 个带响应写）；`src/ble/commands.ts` 负责 UUID/命令/`epd_config_t`/文本通知解析；`src/ble/compat.ts` 负责 Safari/iOS（Bluefy）提示。
+- **直推约束**：只走 `0x10`（5.83" 三色 648×480）双平面协议；页面不提供 `SET_CONFIG (0x90)` / 改 `wakeup_pin` 的入口；`REFRESH` 后无阻塞等待 BUSY 的通道，界面提示等待约 2~3 s 并标注「刷新完成前请不要操作」。
 
 ---
 
@@ -859,52 +885,63 @@ async alarm()    { /* 检查超时 → 重试或失败 → dispatch() */ }
 
 ### Phase 0 — 工程骨架与渲染原语
 
-- [ ] **W0-1** 建 `worker/` 骨架：`package.json`（仅 `devDependencies`：`wrangler`、`typescript`、`@cloudflare/workers-types`）、`tsconfig.json`、`wrangler.jsonc`
-- [ ] **W0-2** `src/render/canvas.ts`：`Bitmap` 类（fill / set / line / rect / fillRect / hline / vline / dashedHLine / drawBitmap / toPlanes）
-- [ ] **W0-3** `src/render/glyphs.ts` 的**占位版**：手写 ASCII 5×7 点阵（数字 + 大小写字母 + 常用标点）先跑通管线
-- [ ] **W0-4** `scripts/gen-glyphs.mjs`：BDF / Unifont-HEX 解析器（零依赖）+ 子集化 + 输出 TS
-- [ ] **W0-5** 单测：`toPlanes()` 输出与 `html/js/dithering.js` 的 `processImageData` 逐字节比对（用固定 8×8 图案）
+- [x] **W0-1** 建 `worker/` 骨架：`package.json`（仅 `devDependencies`：`wrangler`、`typescript`、`@cloudflare/workers-types`）、`tsconfig.json`、`wrangler.jsonc`
+- [x] **W0-2** `src/render/canvas.ts`：`Bitmap` 类（fill / set / line / rect / fillRect / hline / vline / dashedHLine / drawBitmap / toPlanes）
+- [x] **W0-3** `src/render/glyphs.ts` 的**占位版**：手写 ASCII 5×7 点阵（数字 + 大小写字母 + 常用标点）先跑通管线
+  （实际落在 `src/render/ascii5x7.ts`；`glyphs.ts` 保持生成产物目标文件，缺字时回退 `ascii5x7.ts`）
+- [x] **W0-4** `scripts/gen-glyphs.mjs`：BDF / Unifont-HEX 解析器（零依赖）+ 子集化 + 输出 TS
+- [x] **W0-5** 单测：`toPlanes()` 输出与 `html/js/dithering.js` 的 `processImageData` 逐字节比对（用固定 8×8 图案）
 
 **交付物**：能在 Node 里 `render(template)` 出 `{black, red}` 两个 `Uint8Array`。
 **DoD**：8×8 测试图案的字节与参考实现**完全一致**；`tsc --noEmit` 通过。
 
+> 当前状态：`node --test test/*.test.mjs` 5/5 通过（2026-12-15）；本机按约定不装依赖，`tsc --noEmit` 待在有依赖的环境执行。
+
 ### Phase 1 — weather 模板（5.83"）+ 彩云接入
 
-- [ ] **W1-1** `src/weather/caiyun.ts`：请求 + 超时 + 重试 + 归一化 + 降级链（§4.4）
-- [ ] **W1-2** `src/render/icons.ts`：首批 10 个图标（§3.5）
-- [ ] **W1-3** `src/render/templates/weather.ts`：按 §4.3 元素表逐项实现
-- [ ] **W1-4** 中文子集：`scripts/charset-weather.txt` 预置 300+ 城市名，生成 `glyphs.ts`
-- [ ] **W1-5** `public/preview.html`：本地双击即可用假数据渲染出 648×480 预览（`<canvas>` + `image-rendering: pixelated`）
+- [x] **W1-1** `src/weather/caiyun.ts`：请求 + 超时 + 重试 + 归一化 + 降级链（§4.4）
+- [x] **W1-2** `src/render/icons.ts`：首批 10 个图标（§3.5）
+- [x] **W1-3** `src/render/templates/weather.ts`：按 §4.3 元素表逐项实现
+- [x] **W1-4** 中文子集：`scripts/charset-weather.txt` 预置 300+ 城市名，生成 `glyphs.ts`
+- [x] **W1-5** `public/preview.html`：本地双击即可用假数据渲染出 648×480 预览（`<canvas>` + `image-rendering: pixelated`）
 - [ ] **W1-6** 视觉验收：与 `refs/images/weather-42.png` 的版式意图逐项对照，截图给用户确认
 
 **交付物**：`preview.html` 打开即见 5.83" 天气页。
-**DoD**：用户确认版式；缺字段（降水概率 / 电压）时版式自动让位不崩；中文无缺字（□）。
+**DoD**：用户确认版式；缺字段（降水概率）时版式自动让位不崩；中文无缺字（□）；右上角电量区留白。
+
+> 当前状态：W1-1~W1-5 已完成，`npm test` 17/17 通过（2026-12-16）；`preview.html` 含标准/降水/缺字段 3 个场景，右上角电量区留白待固件本地绘制。W1-6 待用户查看 `worker/public/preview.html` 确认版式；`tsc --noEmit` 仍待有依赖环境。
 
 ### Phase 2 — Worker 服务端（D1 + DO + Cron + WS）
 
-- [ ] **W2-1** `schema.sql` + `wrangler d1 execute --file=schema.sql`（云端执行）
-- [ ] **W2-2** `src/api/devices.ts`：CRUD（校验 `alias` 格式、`adv_name` 唯一）
-- [ ] **W2-3** `src/ws/protocol.ts`：消息类型 + 编解码（`TextEncoder`/`TextDecoder`，零依赖）
-- [ ] **W2-4** `src/do/gateway.ts`：`WebSocketPair` + hibernation API（`ctx.acceptWebSocket()`）+ `webSocketMessage` / `webSocketClose` / `alarm`
-- [ ] **W2-5** `src/queue/dispatcher.ts`：状态机（§8.2）+ 持久化 + 超时重试
-- [ ] **W2-6** `scheduled()`：枚举 D1 → 入队
-- [ ] **W2-7** `GET /api/status`：队列快照（调试用）
-- [ ] **W2-8** 用 `wscat` / 一段 Node 脚本模拟 esp32c3 跑通全流程
+- [x] **W2-1** `schema.sql` + `wrangler d1 execute --file=schema.sql`（云端执行）
+  （`schema.sql` 已落地；本机按约定不装 wrangler，云端建表待人工执行）
+- [x] **W2-2** `src/api/devices.ts`：CRUD（校验 `alias` 格式、`adv_name` 唯一）；另含 `src/api/http.ts`、`src/api/refresh.ts`、`src/api/preview.ts`
+- [x] **W2-3** `src/ws/protocol.ts`：消息类型 + 编解码（`TextEncoder`/`TextDecoder`，零依赖）
+- [x] **W2-4** `src/do/gateway.ts`：`WebSocketPair` + hibernation API（`ctx.acceptWebSocket()`）+ `webSocketMessage` / `webSocketClose` / `alarm`
+- [x] **W2-5** `src/queue/dispatcher.ts`：状态机（§8.2）+ 持久化 + 超时重试
+- [x] **W2-6** `scheduled()`：枚举 D1 → 入队
+- [x] **W2-7** `GET /api/status`：队列快照（调试用）
+- [x] **W2-8** 用 `wscat` / 一段 Node 脚本模拟 esp32c3 跑通全流程
+  （内置 `test/phase2.test.mjs`：Node 模拟 esp32c3 跑通 4 屏串行、重试、重连/驱逐；真实 `wrangler dev` + `wscat` 待有依赖环境）
 
 **交付物**：`wrangler dev` 本地能跑；模拟网关能收到 job 并回 ack。
 **DoD**：4 块屏入队 → 严格串行 → 每块 `refreshed` 后才发下一块 → 断线重连后 in-flight 重发不重复。
 
+> 当前状态：W2-1~W2-8 代码与 Node 模拟测试完成（2026-12-16，`npm test` 28/28 通过）；`src/index.ts`、`src/env.ts`、`api/{devices,refresh,preview,http}.ts`、`do/gateway.ts`、`queue/dispatcher.ts`、`ws/protocol.ts`、`test/phase2.test.mjs` 已落地。`tsc --noEmit`、`wrangler dev` 与云端 D1 建表/secret 设置待有依赖环境执行。
+
 ### Phase 3 — 管理页
 
-- [ ] **W3-1** `public/index.html` + `app.js`：设备列表 / 增删改 / 触发刷新
-- [ ] **W3-2** Web Bluetooth 直连：`requestDevice` → 握手 → 收 `epd_config_t` → `INIT` → 显示 MTU/RLE
-- [ ] **W3-3** `src/ble/rle.ts`：`rleCompress` + `rleCompressMTU`（与 `html/js/rle.js` 逐字节等价）
-- [ ] **W3-4** 直推：`writeImage('bw')` / `writeImage('red')` / `REFRESH` + 流控
-- [ ] **W3-5** 预览 canvas（反解位平面 → RGBA）
-- [ ] **W3-6** 兼容性提示（Safari → 提示用 Bluefy）
+- [x] **W3-1** `public/index.html` + `app.js`：设备列表 / 增删改 / 触发刷新
+- [x] **W3-2** Web Bluetooth 直连：`requestDevice` → 握手 → 收 `epd_config_t` → `INIT` → 显示 MTU/RLE
+- [x] **W3-3** `src/ble/rle.ts`：`rleCompress` + `rleCompressMTU`（与 `html/js/rle.js` 逐字节等价）
+- [x] **W3-4** 直推：`writeImage('bw')` / `writeImage('red')` / `REFRESH` + 流控
+- [x] **W3-5** 预览 canvas（反解位平面 → RGBA）
+- [x] **W3-6** 兼容性提示（Safari → 提示用 Bluefy）
 
 **交付物**：浏览器里选屏 → 预览 → 一键推送到真机。
 **DoD**：真机刷出正确三色画面；与固件自带 GUI 的渲染结果无差异。
+
+> 当前状态：W3-1~W3-6 代码与 Node 单测完成（2026-12-16，`npm test` 40/40 通过）；新增 `src/ble/{rle,commands,session,compat}.ts`、`src/render/planes.ts`、`src/weather/{json,sample}.ts`、`src/api/weather.ts`、`scripts/build-public.mjs`、`public/{index.html,app.js,style.css}` 与生成产物 `public/js/`、`test/phase3.test.mjs`。单测用模拟固件验证了 RLE 逐字节等价、`WRITE_IMAGE` flags、流控与双平面还原；**尚未在浏览器 / 真机上执行 Web Bluetooth 直推**（需部署后在 Chrome/Edge 或 Bluefy 中实测，DoD 待验收）。
 
 ### Phase 4 — 端到端联调（依赖 esp32c3 固件）
 
@@ -934,7 +971,7 @@ async alarm()    { /* 检查超时 → 重试或失败 → dispatch() */ }
 | **中文缺字** | 城市名显示 □ | 预置 300+ 城市名 + 缺字兜底 + 管理页输入校验 |
 | **彩云 `probability` 字段缺失** | 降水概率显示不了 | §4.4 四级降级链；最终隐藏该行 |
 | **彩云 token 泄漏** | 被盗刷 | 只放 `wrangler secret`，**绝不进前端 / 不入库** |
-| **电池电压不可读** | 顶栏电池区空白 | §4.5：留空则不渲染该区域 |
+| **电量显示归属** | 顶栏右上角 x≈576..642 需固件叠加 | §4.5：nRF52811 固件本地读取并绘制，Worker 渲染留白 |
 | **esp32c3 未实现** | Phase 4 阻塞 | Phase 0~3 全部可独立完成（浏览器直推就能验证渲染） |
 | **BLE 一次只能连一块屏** | 无法并行 | 本来就要串行（§8.1），队列设计已对齐 |
 | **`wakeup_pin` 被误配** | 设备 System OFF 叫不醒 | Worker **永不发 `SET_CONFIG 0x90`**；管理页不提供该功能 |
@@ -964,14 +1001,14 @@ async alarm()    { /* 检查超时 → 重试或失败 → dispatch() */ }
 
 | 阶段 | 内容 | 状态 | 备注 |
 |---|---|---|---|
-| Phase 0 | 工程骨架 + 渲染原语 + 字形表生成 | ⬜ | 解锁一切 |
-| Phase 1 | weather 模板 5.83" + 彩云接入 + 本地预览 | ⬜ | **首个可见成果** |
-| Phase 2 | Worker 服务端（D1 / DO / Cron / WS） | ⬜ | 定死协议 |
-| Phase 3 | 管理页 + Web Bluetooth 直推 | ⬜ | 可脱离 esp32c3 验证 |
+| Phase 0 | 工程骨架 + 渲染原语 + 字形表生成 | 🟨 | 代码与 Node 单测完成；`tsc --noEmit` 待验证 |
+| Phase 1 | weather 模板 5.83" + 彩云接入 + 本地预览 | 🟨 | 实现与单测完成；电量区留白；W1-6 待用户视觉确认 |
+| Phase 2 | Worker 服务端（D1 / DO / Cron / WS） | 🟨 | 代码与 Node 模拟测试完成；`tsc`/`wrangler dev`/云端 D1 建表待环境 |
+| Phase 3 | 管理页 + Web Bluetooth 直推 | 🟨 | 代码与 Node 模拟固件测试完成（累计 40/40）；真实浏览器 / 真机直推待验证 |
 | Phase 4 | 端到端联调（依赖 esp32c3） | ⬜ | 真机 |
 | Phase 5 | 其余模板 + 收尾 | ⬜ | — |
 
-**总体进度：0 / 6 阶段**
+**总体进度：Phase 0~3 代码已实现（Node 单测 40/40；`tsc`/`wrangler dev`/云端部署与真机直推验证待环境），Phase 4~5 未开始**
 
 ---
 
@@ -980,20 +1017,41 @@ async alarm()    { /* 检查超时 → 重试或失败 → dispatch() */ }
 | 路径 | 作用 | 阶段 |
 |---|---|---|
 | `worker/wrangler.jsonc` | 绑定：D1 / DO / assets / cron | W0-1 |
-| `worker/schema.sql` | D1 建表 | W2-1 |
-| `worker/src/index.ts` | `fetch` 分流 + `scheduled` | W2-2 |
+| `worker/src/index.ts` | `fetch` 分流 + `scheduled` + 导出 `Gateway` | W2-2 / W2-6 |
+| `worker/src/env.ts` | 绑定类型（`DB` / `GATEWAY` / `ASSETS` / secret） | W2 |
+| `worker/src/api/http.ts` | JSON 响应 / 请求体工具 | W2-2 |
+| `worker/src/api/devices.ts` | `/api/devices` CRUD + 校验 | W2-2 |
+| `worker/src/api/refresh.ts` | `/api/refresh` 立即入队 | W2-2 |
+| `worker/src/api/preview.ts` | `/api/preview` PNG 编码（示例数据取自 `src/weather/sample.ts`） | W2-2 |
+| `worker/src/api/weather.ts` | `/api/weather`：按别名/城市返回 `WeatherVM` JSON（彩云失败回退示例） | W3 |
+| `worker/src/ws/protocol.ts` | WS 消息类型 + 数据帧编解码 | W2-3 |
+| `worker/src/do/gateway.ts` | Durable Object（WS + 渲染 + 队列宿主） | W2-4 |
+| `worker/src/queue/dispatcher.ts` | 串行队列状态机 + 持久化 + 超时/重试 | W2-5 |
+| `worker/schema.sql` | D1 建表（devices + 索引） | W2-1 |
+| `worker/test/phase2.test.mjs` | Phase 2 单测 + Node 模拟 esp32c3 全流程 | W2-8 |
 | `worker/src/render/canvas.ts` | `Bitmap` 位图原语 | W0-2 |
-| `worker/src/render/glyphs.ts` | **生成产物**：点阵字形表 | W0-4 / W1-4 |
-| `worker/src/render/icons.ts` | 天气 / 电池 / 箭头图标 | W1-2 |
+| `worker/src/render/glyphs.ts` | **生成产物**：CN16 中文 + NUM16 数字/ASCII 点阵表（已用 WQY 12ptb 生成） | W0-4 / W1-4 |
+| `worker/src/render/ascii5x7.ts` | 手写 ASCII 5×7 点阵（缺字兜底 / num8） | W0-3 |
+| `worker/test/phase0.test.mjs` | Phase 0 单测（位平面比对 + 字形生成器） | W0-5 |
+| `worker/src/render/icons.ts` | 天气 / 箭头图标（`battery` 保留备用） | W1-2 |
+| `worker/src/render/planes.ts` | 三色位平面 → RGBA（预览 canvas） | W3-5 |
 | `worker/src/render/templates/weather.ts` | 5.83" 天气版式 | W1-3 |
 | `worker/src/weather/caiyun.ts` | 彩云客户端 + 归一化 | W1-1 |
-| `worker/src/ws/protocol.ts` | WS 消息类型（双端共享） | W2-3 |
-| `worker/src/do/gateway.ts` | Durable Object（WS + 队列宿主） | W2-4 |
-| `worker/src/queue/dispatcher.ts` | 串行队列状态机 | W2-5 |
-| `worker/src/ble/rle.ts` | RLE 压缩 + 分块（浏览器端） | W3-3 |
+| `worker/src/weather/json.ts` | `WeatherVM` ↔ JSON（epoch ms，Worker 与浏览器共用） | W3 |
+| `worker/src/weather/sample.ts` | 示例天气数据（无 token / 失败回退） | W1-5 / W3 |
+| `worker/src/ble/rle.ts` | RLE 压缩 + 按码边界分块 + 解码校验（与 `html/js/rle.js` 等价） | W3-3 |
+| `worker/src/ble/commands.ts` | BLE UUID / 命令 / `epd_config_t` / 通知解析 | W3-2 |
+| `worker/src/ble/session.ts` | `EpdBleSession`：握手、双平面分块写入与流控、REFRESH | W3-2 / W3-4 |
+| `worker/src/ble/compat.ts` | Web Bluetooth 兼容性提示（Safari / iOS → Bluefy） | W3-6 |
 | `worker/public/index.html` | 管理页 | W3-1 |
-| `worker/public/app.js` | 管理页逻辑 + Web Bluetooth | W3-2 |
-| `worker/scripts/gen-glyphs.mjs` | 离线字形表生成 | W0-4 |
+| `worker/public/app.js` | 管理页逻辑 + Web Bluetooth 直推 | W3-2 / W3-4 |
+| `worker/public/style.css` | 管理页样式 | W3-1 |
+| `worker/public/js/**` | **生成产物**：`scripts/build-public.mjs` 由同构 TS 生成的浏览器 ESM | W3 |
+| `worker/scripts/gen-glyphs.mjs` | 离线字形表生成（CN16 + NUM16） | W0-4 / W1-4 |
+| `worker/scripts/build-preview.mjs` | 生成双击可看的 `public/preview.html`（3 场景假数据） | W1-5 |
+| `worker/scripts/build-public.mjs` | 生成 `public/js/` 浏览器同构模块（零依赖 `stripTypeScriptTypes`） | W3 |
+| `worker/test/phase1.test.mjs` | 彩云归一化/降级/重试 + 天气版式/图标/字形覆盖 | W1 |
+| `worker/test/phase3.test.mjs` | RLE 等价 / BLE 会话模拟固件 / 预览 / 天气 JSON / `/api/weather` / 兼容性 / 产物同步 | W3 |
 | `worker/scripts/charset-weather.txt` | 中文字符集 | W1-4 |
 
 **只读参考**（不改）：
@@ -1016,5 +1074,6 @@ async alarm()    { /* 检查超时 → 重试或失败 → dispatch() */ }
 - **不在本机 `npm install`、不 `wrangler deploy`、不编固件**；所有云端操作在 Cloudflare 控制台 / 另一台机器执行。
 - 本文件与其它 `PLAN*.md` 均**留在仓库外**，不提交 GitHub。
 - **不改 `EPD-nRF5-selfuse/` 下任何固件代码**（用户已拍板）。
-- 提交信息建议：`feat(worker): 5.83" 天气模板渲染 + 多屏串行推送队列`
+- **`public/js/` 是生成产物**：改动 `src/render/*`、`src/weather/{types,json}.ts`、`src/ble/*` 后运行 `npm run build:public`；不手改生成文件。
+- 提交信息建议：`feat(worker): 5.83" 天气模板渲染 + 多屏串行推送队列 + 管理页/Web Bluetooth 直推`
 - 每次只推进一个 Phase，逐项勾选 §12 进度表。

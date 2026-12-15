@@ -1,0 +1,33 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "epd-dashboard",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/device/ws", "/api/*"]
+  },
+
+  "durable_objects": {
+    "bindings": [{ "name": "GATEWAY", "class_name": "Gateway" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Gateway"] }],
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "epd-dashboard",
+      // 占位：执行 wrangler d1 create epd-dashboard 后填入真实 database_id
+      "database_id": "REPLACE_WITH_D1_DATABASE_ID"
+    }
+  ],
+
+  "triggers": {
+    "crons": ["5 * * * *", "0 3 * * *"]
+  },
+
+  "observability": { "enabled": true }
+}
