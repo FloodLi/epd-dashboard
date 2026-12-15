@@ -1,0 +1,82 @@
+name: Deploy Worker
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: worker-deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Test Worker
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: worker
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - name: Run unit tests
+        run: npm test
+      - name: Syntax check management page
+        run: node --check public/app.js
+
+  deploy:
+    name: Deploy Worker
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Preflight checks
+        working-directory: worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CAIYUN_TOKEN: ${{ secrets.CAIYUN_TOKEN }}
+          GATEWAY_WS_TOKEN: ${{ secrets.GATEWAY_WS_TOKEN }}
+        run: |
+          missing=0
+          for name in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID CAIYUN_TOKEN GATEWAY_WS_TOKEN; do
+            if [ -z "${!name}" ]; then
+              echo "::error::缺少 GitHub repository secret: ${name}"
+              missing=1
+            fi
+          done
+          if grep -q "REPLACE_WITH_D1_DATABASE_ID" wrangler.jsonc; then
+            echo "::error file=worker/wrangler.jsonc::database_id 仍为占位符；请先执行 wrangler d1 create epd-dashboard 并填入真实 database_id"
+            missing=1
+          fi
+          exit "$missing"
+
+      - name: Deploy with Wrangler
+        id: deploy
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: worker
+          packageManager: npm
+          wranglerVersion: '4'
+          command: deploy
+          secrets: |
+            CAIYUN_TOKEN
+            GATEWAY_WS_TOKEN
+        env:
+          CAIYUN_TOKEN: ${{ secrets.CAIYUN_TOKEN }}
+          GATEWAY_WS_TOKEN: ${{ secrets.GATEWAY_WS_TOKEN }}
+
+      - name: Write summary
+        if: success()
+        run: |
+          {
+            echo "### Worker deployed"
+            echo "- URL: ${{ steps.deploy.outputs.deployment-url }}"
+            echo "- Ref: \`${{ github.sha }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"

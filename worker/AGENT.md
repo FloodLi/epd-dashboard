@@ -3,7 +3,7 @@
 本文件面向在 `worker/` 目录中工作的 AI 编码智能体与开发者，定义该目录的职责边界、已冻结的跨端契约与实现红线。
 实施细节（版式坐标、颜色映射、阶段任务）以 [`../Doc/PLAN-Worker.md`](../Doc/PLAN-Worker.md) 为准。
 
-> 当前状态：**Phase 3 代码已实现**（Phase 0 渲染原语/字形表、Phase 1 weather 模板与彩云归一化/预览、Phase 2 D1/DO/API/WS 协议/队列、Phase 3 管理页 + Web Bluetooth 直推已完成；`npm test` 40/40 通过；`tsc --noEmit`、`wrangler dev`、云端 D1 建表/secret 与真实浏览器/真机直推待验证）
+> 当前状态：**Phase 3 代码已实现**（Phase 0 渲染原语/字形表、Phase 1 weather 模板与彩云归一化/预览、Phase 2 D1/DO/API/WS 协议/队列、Phase 3 管理页 + Web Bluetooth 直推已完成；`npm test` 40/40 通过；GitHub Actions 部署工作流 `.github/workflows/worker-deploy.yml` 已创建；`tsc --noEmit`、`wrangler dev`、云端 D1 建表/secret 与真实浏览器/真机直推待验证）
 > 上级文档：[`../AGENT.md`](../AGENT.md)（项目总览，§7 为单 Worker 架构决策）
 > 实施计划：[`../Doc/PLAN-Worker.md`](../Doc/PLAN-Worker.md)
 > 固件契约：[`../EPD-nRF5-selfuse/AGENT.md`](../EPD-nRF5-selfuse/AGENT.md)
@@ -254,7 +254,7 @@ D1 主表 `devices`：主键 `alias`（`[a-z0-9_-]{1,32}`）、`name`、`adv_nam
 ## 6. 开发与验证约定
 
 - **本机不 `npm install`、不 `wrangler deploy`、不编固件**（用户约束）。云端操作（D1 建表、secret、部署）
-  在 Cloudflare 控制台 / 另一台机器执行。
+  通过 GitHub Actions 工作流 `.github/workflows/worker-deploy.yml` 执行，或在 Cloudflare 控制台 / 另一台机器执行。
 - 每阶段按 `Doc/PLAN-Worker.md` §10 的交付物与 DoD 验收，并同步勾选 §10 与 §12 进度表。
 - 最低验证组合：
   - `npm test`（当前 40/40：Phase 0~3 全部单测，含 Node 模拟 esp32c3 全流程、D1/SQLite 适配、模拟 nRF52811 的 BLE 直推全流程）；
@@ -265,7 +265,16 @@ D1 主表 `devices`：主键 `alias`（`[a-z0-9_-]{1,32}`）、`name`、`adv_nam
   - 模拟 esp32c3（`wscat` / Node 脚本）跑通 `hello → job → 二进制帧 → ack(refreshed)`；
   - 管理页在 Chrome/Edge（桌面）或 Bluefy（iOS）验证 Web Bluetooth；Safari 需提示。
 - `wrangler.jsonc` 为唯一绑定配置来源；改绑定后同步检查 `run_worker_first`、DO migration、Cron。
-- secret 清单：`CAIYUN_TOKEN`、`GATEWAY_WS_TOKEN`（均由 `wrangler secret put` 注入，不写入仓库）。
+- secret 清单：`CAIYUN_TOKEN`、`GATEWAY_WS_TOKEN`（仅通过 GitHub Actions / `wrangler secret put` 注入，不写入仓库）。
+
+### 6.1 GitHub Actions 部署（`.github/workflows/worker-deploy.yml`）
+
+- **触发**：**仅手动**（`workflow_dispatch`），在 GitHub Actions 页面运行 `Deploy Worker`；无 push / PR 自动触发。
+- **`test` job**：Node 22，零依赖执行 `npm test`（40/40）与 `node --check public/app.js`（无需 `npm install`）。
+- **`deploy` job**：测试通过后先由 preflight 校验 4 个 repository secrets 与 `wrangler.jsonc` 中 D1 `database_id` 非占位 → `cloudflare/wrangler-action@v4`（Wrangler 4）执行 `wrangler deploy`，并通过 `secrets` 输入同步 `CAIYUN_TOKEN`、`GATEWAY_WS_TOKEN`。
+- **必配 GitHub repository secrets**：`CLOUDFLARE_API_TOKEN`（Workers Scripts 编辑权限；建 D1 还需 D1 编辑权限）、`CLOUDFLARE_ACCOUNT_ID`、`CAIYUN_TOKEN`、`GATEWAY_WS_TOKEN`。
+- **首次部署前一次性操作**：`wrangler d1 create epd-dashboard` → 将真实 `database_id` 填入 `wrangler.jsonc`（替换 `REPLACE_WITH_D1_DATABASE_ID`）→ `wrangler d1 execute epd-dashboard --remote --file=schema.sql`。
+- 根 `.gitignore` 的 `render/` 已改为 `/render/`：否则会误忽略 `worker/src/render/` 与 `worker/public/js/render/`，GitHub checkout 后会缺文件导致部署失败。
 
 ---
 

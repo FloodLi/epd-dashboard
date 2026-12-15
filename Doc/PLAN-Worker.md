@@ -1008,7 +1008,7 @@ async alarm()    { /* 检查超时 → 重试或失败 → dispatch() */ }
 | Phase 4 | 端到端联调（依赖 esp32c3） | ⬜ | 真机 |
 | Phase 5 | 其余模板 + 收尾 | ⬜ | — |
 
-**总体进度：Phase 0~3 代码已实现（Node 单测 40/40；`tsc`/`wrangler dev`/云端部署与真机直推验证待环境），Phase 4~5 未开始**
+**总体进度：Phase 0~3 代码已实现（Node 单测 40/40；GitHub Actions 部署工作流 `.github/workflows/worker-deploy.yml` 已配置；`tsc`/`wrangler dev`/云端部署与真机直推验证待环境），Phase 4~5 未开始**
 
 ---
 
@@ -1016,6 +1016,7 @@ async alarm()    { /* 检查超时 → 重试或失败 → dispatch() */ }
 
 | 路径 | 作用 | 阶段 |
 |---|---|---|
+| `.github/workflows/worker-deploy.yml` | GitHub Actions：仅手动 `workflow_dispatch`，测试通过后经 `wrangler-action` 部署并同步 secrets | 部署 |
 | `worker/wrangler.jsonc` | 绑定：D1 / DO / assets / cron | W0-1 |
 | `worker/src/index.ts` | `fetch` 分流 + `scheduled` + 导出 `Gateway` | W2-2 / W2-6 |
 | `worker/src/env.ts` | 绑定类型（`DB` / `GATEWAY` / `ASSETS` / secret） | W2 |
@@ -1071,7 +1072,7 @@ async alarm()    { /* 检查超时 → 重试或失败 → dispatch() */ }
 
 ## 14. 约束与提交规范
 
-- **不在本机 `npm install`、不 `wrangler deploy`、不编固件**；所有云端操作在 Cloudflare 控制台 / 另一台机器执行。
+- **不在本机 `npm install`、不 `wrangler deploy`、不编固件**；Worker 部署通过 GitHub Actions（`.github/workflows/worker-deploy.yml`），D1 建表 / secret 可在 GitHub Actions 或 Cloudflare 控制台 / 另一台机器执行。
 - 本文件与其它 `PLAN*.md` 均**留在仓库外**，不提交 GitHub。
 - **不改 `EPD-nRF5-selfuse/` 下任何固件代码**（用户已拍板）。
 - **`public/js/` 是生成产物**：改动 `src/render/*`、`src/weather/{types,json}.ts`、`src/ble/*` 后运行 `npm run build:public`；不手改生成文件。
