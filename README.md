@@ -1,2 +1,96 @@
 # epd-dashboard
-epd-dashboard
+
+多型号墨水屏显示系统的工作区：通过 **Cloudflare Worker → esp32c3 网关 → nRF52811 固件 → 墨水屏** 这条链路，定时或手动刷新多块不同型号的电子纸屏幕。
+
+> 本文件是工作区入口速览。完整的项目级说明与开发约束见 [`AGENT.md`](./AGENT.md)；
+> 具体实施任务与进度以 [`Doc/`](./Doc/) 下的计划文档为准。
+
+---
+
+## 系统链路
+
+```
+┌───────────────────────────┐   WebSocket    ┌──────────────┐      BLE GATT      ┌──────────────────────────┐   SPI   ┌──────────┐
+│    Cloudflare Worker      │ ◀════════════▶ │   esp32c3    │ ◀════════════════▶ │  nRF52811                │ ◀═════▶ │ EPD 面板 │
+│  渲染 / 设备台账 / 排队     │                │  BLE central │                    │  EPD-nRF5-selfuse 固件    │         │ P1~P4    │
+└───────────────────────────┘                └──────────────┘                    └──────────────────────────┘         └──────────┘
+```
+
+- **Cloudflare Worker**（`worker/`，规划中）：渲染 648×480 三色画面、管理设备台账、定时任务、WebSocket 长连接与多屏串行推送队列、Web 管理页。
+- **esp32c3**（`esp32/`，规划中）：BLE central + WebSocket client，把 Worker 下发的位图经 GATT 写入 nRF52811。
+- **EPD-nRF5-selfuse**（`EPD-nRF5-selfuse/`，已有固件）：nRF52811 固件与墨水屏驱动，支持日历、时钟、图片模式及 BLE OTA。
+- **Web Bluetooth**：`EPD-nRF5-selfuse/html/` 提供浏览器端上位机，可在 Chrome / Edge / Bluefy 中直连屏幕传图。
+
+---
+
+## 屏幕支持状态
+
+| # | 尺寸 | 分辨率（面板原生） | 颜色 | 驱动 IC | 用途 | 更新来源 | 固件支持状态 |
+|---|---|---|---|---|---|---|---|
+| P1 | 5.83" | 648 × 480 | 黑白红 | UC8179 | 主力信息屏 | Cloudflare Worker（定时 + 手动） | 代码已内置，待上机验证；已知分页显示问题见修复计划 |
+| P2 | 3.98" | 552 × 768 | 黑白红黄 | JD79665 | 相册显示 | 仅本地 NAS（不走公网 Worker） | 缺 552×768 型号与 GSST/LUT（总计划 Phase 4） |
+| P3 | 2.9" | 296 × 128 | 黑白红 | SSD1675A | 时间、日历 | 本地 / 待定 | 待加型号（总计划 Phase 5） |
+| P4 | 2.9" | 296 × 128 | 黑白 | SSD1608 | 时间、日历 | 本地 / 待定 | 需新驱动分支 + 时钟局刷（独立实施计划） |
+
+> 已有型号 ID 是对外协议的一部分，不能修改；新 ID 从 `0x12` 起追加。详见 [`AGENT.md`](./AGENT.md) 与 [`EPD-nRF5-selfuse/AGENT.md`](./EPD-nRF5-selfuse/AGENT.md)。
+
+---
+
+## 目录结构
+
+```
+epd-dashboard/
+├── README.md                 ← 本文件
+├── AGENT.md                  ← 项目总览与通用约束（链路、架构、契约摘要）
+├── Doc/                      ← 计划与设计文档（不提交 GitHub）
+│   ├── PLAN.md               ← 固件总开发计划
+│   ├── PLAN-Worker.md        ← Cloudflare Worker 实施计划
+│   ├── PLAN-UC8179-583-display-fix.md
+│   └── PLAN-SSD1608-290-clock-partial.md
+├── EPD-nRF5-selfuse/         ← nRF52811 固件仓库（含 Web Bluetooth 前端）
+├── esp32/                    ← esp32c3 网关工程（当前为空，规划中）
+│   └── AGENT.md              ← 网关契约与实现红线
+├── worker/                   ← Cloudflare Worker 工程（当前为空，规划中）
+│   └── AGENT.md              ← Worker 契约、架构与开发约定
+```
+
+---
+
+## 当前状态与路线
+
+| 模块 | 状态 | 说明 |
+|---|---|---|
+| `EPD-nRF5-selfuse/` 固件 | 已有基础与 CI | 日历/时钟/图片模式、BLE 协议、OTA；新增屏幕与修复按 `Doc/` 计划推进 |
+| `worker/` | 规划中（空目录） | Phase 0~5 计划已完成，尚未创建源码；见 [`Doc/PLAN-Worker.md`](./Doc/PLAN-Worker.md) |
+| `esp32/` | 规划中（空目录） | WS 协议契约已由 `Doc/PLAN-Worker.md` §7 定死，专项固件计划待立项；见 [`esp32/AGENT.md`](./esp32/AGENT.md) |
+| P1 5.83" UC8179 | 待上机验证 / 修复中 | 分页显示问题修复计划见 [`Doc/PLAN-UC8179-583-display-fix.md`](./Doc/PLAN-UC8179-583-display-fix.md) |
+| P4 2.9" SSD1608 | 计划中 | 时钟 + 局部刷新实施计划见 [`Doc/PLAN-SSD1608-290-clock-partial.md`](./Doc/PLAN-SSD1608-290-clock-partial.md) |
+
+Worker 计划分阶段推进：**Phase 0** 工程骨架与渲染原语 → **Phase 1** weather 模板与彩云接入 → **Phase 2** D1 / DO / Cron / WS 服务端 → **Phase 3** 管理页与 Web Bluetooth 直推 → **Phase 4** 端到端联调（依赖 esp32c3）→ **Phase 5** 其余模板与收尾。
+
+---
+
+## 文档导航
+
+| 我想了解… | 去哪里 |
+|---|---|
+| 整体架构、硬件清单、BLE 契约摘要、单 Worker 决策 | [`AGENT.md`](./AGENT.md) |
+| 固件目录、构建、BLE 命令、RLE、驱动与固件红线 | [`EPD-nRF5-selfuse/AGENT.md`](./EPD-nRF5-selfuse/AGENT.md) |
+| esp32c3 网关的 WS / BLE 契约与实现要求 | [`esp32/AGENT.md`](./esp32/AGENT.md) |
+| Worker 的渲染管线、D1/DO 队列、目录与开发约定 | [`worker/AGENT.md`](./worker/AGENT.md) |
+| 固件总计划与阶段进度 | [`Doc/PLAN.md`](./Doc/PLAN.md) |
+| Worker 实施计划（含彩云 API、版式、WS 协议） | [`Doc/PLAN-Worker.md`](./Doc/PLAN-Worker.md) |
+| P1 5.83" 分页显示修复 | [`Doc/PLAN-UC8179-583-display-fix.md`](./Doc/PLAN-UC8179-583-display-fix.md) |
+| P4 2.9" SSD1608 时钟 + 局部刷新 | [`Doc/PLAN-SSD1608-290-clock-partial.md`](./Doc/PLAN-SSD1608-290-clock-partial.md) |
+| 彩云天气接口格式 | [`refs/彩云API.md`](./refs/彩云API.md) |
+
+---
+
+## 开发约束摘要
+
+1. **不在本机安装依赖、不在本机构建固件**：固件构建在 GitHub Actions 或另一台工具链齐全的机器上执行；Worker 不执行 `npm install` / `wrangler deploy`，云端操作在 Cloudflare 控制台或另一台机器完成。
+2. **计划文档留在 `Doc/`，不提交到 GitHub**；`AGENT.md` 也不提交。
+3. **改固件代码 / 提交代码前先与用户确认**；`EPD-nRF5-selfuse/` 的 `tools/priv.pem`、已有型号 ID、`0x29000` 上限等红线不可触碰。
+4. **跨端协议不可单方面修改**：BLE UUID / 命令 / RLE 三端一致；Worker ⇄ esp32c3 的 WS 协议修改需两端同步。
+5. **密钥不入库**：彩云 token 与网关 token 只通过环境变量 / `wrangler secret` 注入，绝不进入前端或日志。
+6. 各组件更详细的约束见对应目录的 `AGENT.md`。
