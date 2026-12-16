@@ -163,7 +163,7 @@ python3 -I tools/merge_hex.py --print-range $tmp/a.hex                 # 0x00000
 rm -rf $tmp
 ```
 
-完整打包验证只能在 CI（`.github/workflows/build.yml`，**手动 workflow_dispatch 触发**）或
+完整打包验证只能在 CI（根仓库 `.github/workflows/build.yml`，**手动 workflow_dispatch 触发**）或
 装了工具链的构建机上做：
 
 ```bash

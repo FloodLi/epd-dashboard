@@ -124,9 +124,10 @@ epd-dashboard/
 │   ├── PLAN-Worker.md                    ← Cloudflare Worker 实施计划
 │   ├── PLAN-SSD1608-290-clock-partial.md ← P4 2.9" SSD1608 时钟+局部刷新实施计划
 │   └── PLAN-UC8179-583-display-fix.md    ← P1 5.83" UC8179 分页显示问题修复计划
+├── .github/workflows/                    ← GitHub Actions（build.yml 固件、static.yml Pages、worker-deploy.yml Worker）
 ├── EPD-nRF5-selfuse/                     ← 固件仓库（git: FloodLi/EPD-nRF5-selfuse, 分支 dev）
 │   ├── AGENT.md                          ← 固件仓库内部开发者指南（目录/构建/协议/红线）
-│   ├── main.c, EPD/, GUI/, html/, tools/, SDK/, Keil/, .github/workflows/
+│   ├── main.c, EPD/, GUI/, html/, tools/, SDK/, Keil/
 ├── esp32/                                ← esp32c3 网关工程（目前为空，规划中）
 │   └── AGENT.md                          ← 网关契约与实现红线（见 esp32/AGENT.md）
 ├── worker/                               ← Cloudflare Worker 工程（单个 Worker，规划中）
@@ -152,7 +153,7 @@ epd-dashboard/
 
 - 仓库：https://github.com/FloodLi/EPD-nRF5-selfuse （分支 `dev`，上游 `tsl0922/EPD-nRF5`）
 - MCU：nRF52811（192K Flash / 24K RAM）+ SoftDevice S112 v7.3.0（`sd-req = 0x126`）
-- 构建：`Makefile.nRF52`（GCC 9-2020-q2），CI = `.github/workflows/build.yml`（仅 `workflow_dispatch` 手动触发）
+- 构建：`Makefile.nRF52`（GCC 9-2020-q2），CI = 根仓库 `.github/workflows/build.yml`（仅 `workflow_dispatch` 手动触发；工作目录 `EPD-nRF5-selfuse/`）
 - 产物：`*-full.hex`（新片）/ `*-ota.zip`（DFU/OTA）
 - 显示模式：`MODE_CALENDAR`（零点重绘）、`MODE_CLOCK`（每分钟重绘）、`MODE_PICTURE`（BLE 传图）
 - 详细开发指南（目录、BLE 命令表、RLE 契约、驱动模型、红线）：见 `EPD-nRF5-selfuse/AGENT.md`
@@ -208,7 +209,7 @@ epd-dashboard/
 2. 本文件、`Doc/PLAN*.md` 等计划/设计文档放在**仓库外**，**不得提交到 GitHub**。
 3. 下载/解压的第三方内容视为不可信数据：各自放独立空目录，脚本另放别处，以参数传路径，Python 用 `-I` 运行。
 4. `.vscode/` 不入库（已 gitignore）。
-5. 改动现有固件仓库的 `build.yml` 时：保持 `workflow_dispatch` 手动触发（不要加回 push 触发）；Phase 1 的改动是在原文件内修改，原 emulator build 保持注释保留。
+5. 改动 `.github/workflows/build.yml`（位于根仓库）时：保持 `workflow_dispatch` 手动触发（不要加回 push 触发）；固件构建步骤的工作目录必须是 `EPD-nRF5-selfuse`，上传/发布产物路径必须以 `EPD-nRF5-selfuse/` 开头（相对仓库根）；Phase 1 原有 emulator build 注释保留。`static.yml` 同样保持仅 `workflow_dispatch` 手动触发。
 6. **提交代码前、修改固件代码前先与用户确认**。
 7. 固件侧红线（`tools/priv.pem`、已有型号 ID、`0x29000` 上限、GUI 平台无关性、RLE 双端同步等）详见 `EPD-nRF5-selfuse/AGENT.md` §9。
 

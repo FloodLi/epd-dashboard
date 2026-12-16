@@ -22,6 +22,11 @@ name: Build
 #
 # The original Windows/MSYS2 emulator build is kept (commented out) below so it
 # can be restored if the GUI emulator is still needed.
+#
+# NOTE: This workflow lives in the workspace-root repo (epd-dashboard) and the
+# firmware sources are under EPD-nRF5-selfuse/. All `run` steps therefore use
+# EPD-nRF5-selfuse as their working directory; artifact/release paths are
+# relative to the repository root (EPD-nRF5-selfuse/dist/...).
 # -----------------------------------------------------------------------------
 
 on:
@@ -30,6 +35,9 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: EPD-nRF5-selfuse
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -73,8 +81,8 @@ jobs:
         with:
           name: nrf52811-packages
           path: |
-            dist/nrf52811_xxaa-ota.zip
-            dist/nrf52811_xxaa-full.hex
+            EPD-nRF5-selfuse/dist/nrf52811_xxaa-ota.zip
+            EPD-nRF5-selfuse/dist/nrf52811_xxaa-full.hex
           if-no-files-found: error
 
       # --- Release on tag ---------------------------------------------------
@@ -83,8 +91,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            dist/nrf52811_xxaa-ota.zip
-            dist/nrf52811_xxaa-full.hex
+            EPD-nRF5-selfuse/dist/nrf52811_xxaa-ota.zip
+            EPD-nRF5-selfuse/dist/nrf52811_xxaa-full.hex
           generate_release_notes: true
 
   # ===========================================================================

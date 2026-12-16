@@ -49,7 +49,7 @@ $ make / python3                             → 存在
 
 因此：
 
-- **不要声称在本地编译验证过固件**。固件构建走 GitHub Actions（`.github/workflows/build.yml`）
+- **不要声称在本地编译验证过固件**。固件构建走 GitHub Actions（根仓库 `.github/workflows/build.yml`）
   或另一台装有工具链的构建机。
 - 本地能做的验证：C 语法层面的阅读审查、`python3 tools/merge_hex.py` 自测、
   `python3 -m py_compile` 检查脚本、Web 前端直接用浏览器打开 `html/index.html`。
@@ -354,7 +354,7 @@ wakeup_pin, led_pin, en_pin, display_mode, week_start`。`0xFF` 表示「未配�
 | 改睡眠/唤醒 | `main.c` 的 `on_adv_evt`、`setup_wakeup_pin`、`sleep_mode_enter` |
 | 改连接参数/吞吐 | `main.c` 的 `MIN/MAX_CONN_INTERVAL`、`SDK/17.1.0_ddde560/sdk_config.h` 的 MTU |
 | 改 Web 界面 | `html/index.html` + `html/js/main.js` |
-| 改构建/打包 | `Makefile.nRF52`、`tools/ci_package.sh`、`.github/workflows/build.yml` |
+| 改构建/打包 | `Makefile.nRF52`、`tools/ci_package.sh`、根仓库 `.github/workflows/build.yml` |
 | 查某块屏的引脚/型号 | `docs/devices.md` |
 | 查 OTP LUT 波形 | `docs/README.md`、`docs/OTP/` |
 
@@ -366,4 +366,4 @@ wakeup_pin, led_pin, en_pin, display_mode, week_start`。`0xFF` 表示「未配�
 - `docs/develop.md` — Keil 开发流程、外部晶振配置、模拟器
 - `docs/devices.md` — 已适配价签型号与引脚配置
 - `docs/README.md` — OTP LUT 波形提取与自定义
-- `.github/workflows/build.yml` — 真实可用的 CI 构建参数（工具链版本、nrfutil 版本都写死在这）
+- 根仓库 `.github/workflows/build.yml` — 真实可用的 CI 构建参数（工具链版本、nrfutil 版本都写死在这）

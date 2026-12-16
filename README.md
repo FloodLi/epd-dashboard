@@ -42,7 +42,7 @@
 epd-dashboard/
 ├── README.md                 ← 本文件
 ├── AGENT.md                  ← 项目总览与通用约束（链路、架构、契约摘要）
-├── .github/workflows/        ← GitHub Actions（worker-deploy.yml：测试 + 部署 Worker）
+├── .github/workflows/        ← GitHub Actions（build.yml 固件构建打包、static.yml 发布 Pages、worker-deploy.yml 测试 + 部署 Worker；均仅手动触发）
 ├── Doc/                      ← 计划与设计文档（不提交 GitHub）
 │   ├── PLAN.md               ← 固件总开发计划
 │   ├── PLAN-Worker.md        ← Cloudflare Worker 实施计划

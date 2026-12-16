@@ -3,9 +3,9 @@
 本目录是设备的浏览器端上位机：连蓝牙、刷固件时间、传图、涂鸦、裁剪、抖动、发 RLE 数据。
 **没有构建步骤**，没有 npm、没有模块打包 —— 改完直接刷新页面就是新版本。
 
-部署：`.github/workflows/static.yml` 在 `main` 分支 `html/**` 变更时把整个 `html/` 目录
-发布到 GitHub Pages（`https://tsl0922.github.io/EPD-nRF5`）。本地可直接双击 `index.html`，
-或起任意静态服务器。
+部署：根仓库 `.github/workflows/static.yml` **仅手动触发**（`workflow_dispatch`），把整个
+`EPD-nRF5-selfuse/html/` 目录发布到 GitHub Pages（`https://tsl0922.github.io/EPD-nRF5`）。
+本地可直接双击 `index.html`，或起任意静态服务器。
 
 固件侧协议见 `EPD/AGENT.md` §6；全局约定见仓库根 `agent.md`。
 
