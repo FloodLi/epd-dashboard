@@ -115,7 +115,7 @@ export async function planesToPng(
   return out;
 }
 
-/** GET /api/preview?template=weather&city=北京[&lon=116.4&lat=39.9] → image/png */
+/** GET /api/preview?template=weather&city=北京[&lon=116.4&lat=39.9] → image/png（其余模板用示例数据） */
 export async function handlePreview(req: Request, env: Env): Promise<Response> {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     return errorResponse('method not allowed', 405, { allow: 'GET, HEAD' });

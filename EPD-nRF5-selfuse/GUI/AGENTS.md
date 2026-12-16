@@ -6,7 +6,7 @@
 原因有两个：`Makefile` 要能用 MSYS2/MinGW 在 Windows 上编出 `emulator.exe`；CI 要能在没有硬件
 的情况下做纯逻辑检查。需要新的运行时数据，就走 `gui_data_t` 字段传进来，不要在 GUI 里采样。
 
-全局约定见仓库根 `agent.md`。
+全局约定见仓库根 `AGENTS.md`。
 
 ---
 

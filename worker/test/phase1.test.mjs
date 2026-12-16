@@ -350,8 +350,17 @@ test('W1-4 字符集预置 300+ 城市名，preview.html 可本地打开', () =>
   assert.ok(preview.includes('"degrade"'));
 });
 
-test('模板注册表 renderTemplate 可渲染 weather', () => {
-  assert.deepEqual([...TEMPLATE_NAMES], ['weather']);
+test('模板注册表含全部 8 个模板，renderTemplate 可渲染 weather', () => {
+  assert.deepEqual([...TEMPLATE_NAMES], [
+    'weather',
+    'calendar',
+    'dashboard',
+    'todo',
+    'agenda',
+    'timetable',
+    'datecard',
+    'poetry',
+  ]);
   const vm = vmWith();
   const bmp = renderTemplate({
     template: 'weather',

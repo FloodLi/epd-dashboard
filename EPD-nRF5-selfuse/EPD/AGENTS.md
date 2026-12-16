@@ -16,7 +16,7 @@ EPD_config.c ──► FDS flash（唯一持久化）
 GUI 回调 ──► epd->drv->write_image()（分页流式写入）
 ```
 
-全局约定与红线见仓库根 `agent.md`；本文件只讲本目录的细节。
+全局约定与红线见仓库根 `AGENTS.md`；本文件只讲本目录的细节。
 
 ---
 
@@ -92,7 +92,7 @@ typedef struct epd_driver {
 > 这些数字同时硬编码在 `html/index.html` 的 `<option value="0e">` 与已出厂设备的 FDS 配置里。
 > **只能追加新 ID，不能改值、不能复用**。
 
-新增一块屏的完整步骤见根 `agent.md` §6。
+新增一块屏的完整步骤见根 `AGENTS.md` §6。
 
 ---
 

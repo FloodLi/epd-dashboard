@@ -506,7 +506,7 @@ test('/api/preview：默认模板输出 648×480 三色 PNG，HEAD/未知模板/
   assert.equal(head.headers.get('content-type'), 'image/png');
 
   const unknown = await handlePreview(
-    new Request('https://x/api/preview?template=calendar'),
+    new Request('https://x/api/preview?template=nope'),
     env,
   );
   assert.equal(unknown.status, 400);

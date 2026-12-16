@@ -8,4 +8,6 @@ export interface Env {
   CAIYUN_TOKEN?: string;
   /** /device/ws 鉴权 token（wrangler secret put GATEWAY_WS_TOKEN） */
   GATEWAY_WS_TOKEN?: string;
+  /** 可选：任务最终失败时的群机器人 Webhook（wrangler secret put ALERT_WEBHOOK_URL） */
+  ALERT_WEBHOOK_URL?: string;
 }

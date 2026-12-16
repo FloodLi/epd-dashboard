@@ -1,7 +1,7 @@
-# AGENT.md — epd-dashboard 墨水屏显示系统（项目总览）
+# AGENTS.md — epd-dashboard 墨水屏显示系统（项目总览）
 
 本文件是整个 `epd-dashboard` 工作区的项目级说明，面向在此工作的 AI 编码智能体与开发者。
-`EPD-nRF5-selfuse/AGENT.md` 只描述固件仓库内部；本文件描述**整条链路**（云端 → 网关 → 固件 → 屏幕）。
+`EPD-nRF5-selfuse/AGENTS.md` 只描述固件仓库内部；本文件描述**整条链路**（云端 → 网关 → 固件 → 屏幕）。
 
 > 项目名 / 工作区根目录：`epd-dashboard/`（本地工作区，**不是 git 仓库**）
 > 存放位置：本文件位于仓库外，不提交到 GitHub。
@@ -118,7 +118,7 @@ UC8179 black/white/red EPD
 
 ```
 epd-dashboard/
-├── AGENT.md                              ← 本文件（项目级总览，仓库外，不提交）
+├── AGENTS.md                              ← 本文件（项目级总览，仓库外，不提交）
 ├── Doc/                                  ← 计划文档（仓库外，不提交）
 │   ├── PLAN.md                           ← 总开发计划
 │   ├── PLAN-Worker.md                    ← Cloudflare Worker 实施计划
@@ -126,12 +126,12 @@ epd-dashboard/
 │   └── PLAN-UC8179-583-display-fix.md    ← P1 5.83" UC8179 分页显示问题修复计划
 ├── .github/workflows/                    ← GitHub Actions（build.yml 固件、static.yml Pages、worker-deploy.yml Worker）
 ├── EPD-nRF5-selfuse/                     ← 固件仓库（git: FloodLi/EPD-nRF5-selfuse, 分支 dev）
-│   ├── AGENT.md                          ← 固件仓库内部开发者指南（目录/构建/协议/红线）
+│   ├── AGENTS.md                          ← 固件仓库内部开发者指南（目录/构建/协议/红线）
 │   ├── main.c, EPD/, GUI/, html/, tools/, SDK/, Keil/
 ├── esp32/                                ← esp32c3 网关工程（目前为空，规划中）
-│   └── AGENT.md                          ← 网关契约与实现红线（见 esp32/AGENT.md）
+│   └── AGENTS.md                          ← 网关契约与实现红线（见 esp32/AGENTS.md）
 ├── worker/                               ← Cloudflare Worker 工程（单个 Worker，规划中）
-│   └── AGENT.md                          ← Worker 契约、架构与开发约定（见 worker/AGENT.md）
+│   └── AGENTS.md                          ← Worker 契约、架构与开发约定（见 worker/AGENTS.md）
 ├── refs/
 │   ├── hema213/                          ← 参考项目 jam422470459/EPD-nRF52-hema213 的拷贝（只读参考）
 │   ├── 彩云API.md                        ← 彩云 v2.6 接口文档（只读参考）
@@ -156,7 +156,7 @@ epd-dashboard/
 - 构建：`Makefile.nRF52`（GCC 9-2020-q2），CI = 根仓库 `.github/workflows/build.yml`（仅 `workflow_dispatch` 手动触发；工作目录 `EPD-nRF5-selfuse/`）
 - 产物：`*-full.hex`（新片）/ `*-ota.zip`（DFU/OTA）
 - 显示模式：`MODE_CALENDAR`（零点重绘）、`MODE_CLOCK`（每分钟重绘）、`MODE_PICTURE`（BLE 传图）
-- 详细开发指南（目录、BLE 命令表、RLE 契约、驱动模型、红线）：见 `EPD-nRF5-selfuse/AGENT.md`
+- 详细开发指南（目录、BLE 命令表、RLE 契约、驱动模型、红线）：见 `EPD-nRF5-selfuse/AGENTS.md`
 
 **BLE 对外契约摘要**（esp32c3 与网页都按此对接，修改会导致失联）：
 - Service UUID：`62750001-d828-918d-fb46-b6c11c675aec`；命令特征 `...0002...`；版本特征 `...0003...`（read，`APP_VERSION = 0x1a`）
@@ -168,13 +168,13 @@ epd-dashboard/
 
 ### 4.2 esp32c3（BLE ↔ WebSocket 网关）
 
-- 目录：`esp32/`（当前为空，规划中；契约与红线见 `esp32/AGENT.md`）
+- 目录：`esp32/`（当前为空，规划中；契约与红线见 `esp32/AGENTS.md`）
 - 职责：作为 BLE central 与 nRF52811 配对/连接；作为 WebSocket client 与 Cloudflare Worker 保持连接；接收 Worker 下发的画面数据，经 BLE GATT 写入固件 `WRITE_IMAGE` 命令，并可回读设备状态/版本。
 - 关注点：BLE MTU 协商、RLE 压缩一致性（与 `html/js/rle.js` / 固件 `rle_decompress_from` 相同格式）、多屏别名与 MAC 映射、断线重连。
 
 ### 4.3 Cloudflare Worker（云端管理与渲染）
 
-- 目录：`worker/`（**单数，只创建一个 Worker**；规划中，目前空目录；开发指南见 `worker/AGENT.md`）
+- 目录：`worker/`（**单数，只创建一个 Worker**；规划中，目前空目录；开发指南见 `worker/AGENTS.md`）
 - 定位：连接层、定时任务、管理界面三合一，但仍是**一个** Worker 脚本（`fetch` 按路径分流 + `scheduled` + 一个 Durable Object）。拆分条件见 §7。
 - 职责：
   - 通过 **WebSocket** 与 esp32c3 建立连接（Durable Object 持有长连接）；
@@ -211,7 +211,7 @@ epd-dashboard/
 4. `.vscode/` 不入库（已 gitignore）。
 5. 改动 `.github/workflows/build.yml`（位于根仓库）时：保持 `workflow_dispatch` 手动触发（不要加回 push 触发）；固件构建步骤的工作目录必须是 `EPD-nRF5-selfuse`，上传/发布产物路径必须以 `EPD-nRF5-selfuse/` 开头（相对仓库根）；Phase 1 原有 emulator build 注释保留。`static.yml` 同样保持仅 `workflow_dispatch` 手动触发。
 6. **提交代码前、修改固件代码前先与用户确认**。
-7. 固件侧红线（`tools/priv.pem`、已有型号 ID、`0x29000` 上限、GUI 平台无关性、RLE 双端同步等）详见 `EPD-nRF5-selfuse/AGENT.md` §9。
+7. 固件侧红线（`tools/priv.pem`、已有型号 ID、`0x29000` 上限、GUI 平台无关性、RLE 双端同步等）详见 `EPD-nRF5-selfuse/AGENTS.md` §9。
 
 ---
 

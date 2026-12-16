@@ -130,8 +130,9 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CAIYUN_TOKEN: ${{ secrets.CAIYUN_TOKEN }}
           GATEWAY_WS_TOKEN: ${{ secrets.GATEWAY_WS_TOKEN }}
+          ALERT_WEBHOOK_URL: ${{ secrets.ALERT_WEBHOOK_URL }}
         run: |
-          node -e 'process.stdout.write(JSON.stringify({CAIYUN_TOKEN: process.env.CAIYUN_TOKEN, GATEWAY_WS_TOKEN: process.env.GATEWAY_WS_TOKEN}))' \
+          node -e 'const out={CAIYUN_TOKEN: process.env.CAIYUN_TOKEN, GATEWAY_WS_TOKEN: process.env.GATEWAY_WS_TOKEN}; if (process.env.ALERT_WEBHOOK_URL) out.ALERT_WEBHOOK_URL=process.env.ALERT_WEBHOOK_URL; process.stdout.write(JSON.stringify(out))' \
             | npx --yes wrangler@4 secret bulk
 
       - name: Write summary

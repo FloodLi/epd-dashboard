@@ -1,0 +1,167 @@
+// 月历模板（5.83" 648×480 三色）：顶栏年月 + 农历/干支/生肖/周数，星期条，月网格。
+// 同构渲染：只依赖 canvas / layout / types，不依赖 DOM / Node API。
+
+import { Bitmap, BLACK, RED, WHITE, type Ink } from '../canvas.ts';
+import {
+  SCREEN_HEIGHT,
+  SCREEN_WIDTH,
+  drawRichText,
+  fillCircle,
+  measureText,
+} from './layout.ts';
+import { daysInMonth } from './lunar.ts';
+import type { CalendarCellVM, CalendarVM } from './types.ts';
+
+export const CALENDAR_WIDTH = SCREEN_WIDTH;
+export const CALENDAR_HEIGHT = SCREEN_HEIGHT;
+
+export interface CalendarRenderOptions {
+  now?: Date;
+}
+
+const MARGIN_X = 12;
+const DAY_CELL_W = 89; // 7 * 89 = 623，右缘 12+623=635
+const WEEKDAY_Y = 48;
+const WEEKDAY_H = 32;
+const GRID_TOP = 88;
+const GRID_BOTTOM = 476;
+const WEEK_CHARS = ['日', '一', '二', '三', '四', '五', '六'] as const;
+
+function drawCell(
+  bmp: Bitmap,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  cell: CalendarCellVM,
+  weekday: number,
+): void {
+  const isRedDay = weekday === 0 || weekday === 6 || !!cell.isRest || !!cell.festival;
+  const dayText = String(cell.day);
+  const dayScale = 1.75; // 28px 高
+  const subScale = 0.75; // 12px 高
+  const subText = cell.festival ?? cell.lunar ?? '';
+  const dayH = Math.round(16 * dayScale);
+  const subH = Math.round(16 * subScale);
+  const blockH = dayH + 6 + subH;
+  const dayTop = y + Math.max(1, Math.round((h - blockH) / 2) - 1);
+  const subTop = dayTop + dayH + 6;
+  const cx = x + Math.round(w / 2);
+
+  if (cell.isToday) {
+    const r = Math.min(27, Math.round(w / 2) - 8, Math.round(h / 2) - 4);
+    fillCircle(bmp, cx, dayTop + Math.round(blockH / 2), r, RED);
+  }
+
+  const dayInk: Ink = cell.isToday ? WHITE : isRedDay ? RED : BLACK;
+  bmp.text(dayText, cx, dayTop, {
+    font: 'num16',
+    ink: dayInk,
+    align: 'center',
+    scale: dayScale,
+  });
+
+  if (subText) {
+    const subInk: Ink = cell.isToday ? WHITE : cell.festival ? RED : BLACK;
+    const fit = measureText(subText, subScale) > w - 4 ? 0.625 : subScale;
+    bmp.text(subText, cx, subTop, {
+      font: 'cn16',
+      ink: subInk,
+      align: 'center',
+      scale: fit,
+    });
+  }
+
+  // 左上「休」/ 右上「班」小标
+  if (cell.isRest) {
+    bmp.text('休', x + 2, y + 2, { font: 'cn16', ink: RED, scale: 0.625 });
+  } else if (cell.isWork) {
+    const label = '班';
+    const tw = measureText(label, 0.625);
+    bmp.text(label, x + w - tw - 2, y + 2, { font: 'cn16', ink: BLACK, scale: 0.625 });
+  }
+}
+
+/** 渲染 648×480 月历页。右上角电量区（x>=576, y<44）留白。 */
+export function renderCalendar(vm: CalendarVM, _opt: CalendarRenderOptions = {}): Bitmap {
+  const bmp = new Bitmap(CALENDAR_WIDTH, CALENDAR_HEIGHT, WHITE);
+  const year = Number.isFinite(vm.year) ? vm.year : 2026;
+  const month = Number.isFinite(vm.month) ? vm.month : 1;
+
+  // ── 顶栏（y 4..42，右上角电量区留白）────────────────────────────────
+  drawRichText(
+    bmp,
+    [
+      { text: String(year), ink: RED },
+      { text: '年', ink: BLACK },
+      { text: String(month), ink: RED },
+      { text: '月', ink: BLACK },
+    ],
+    14,
+    4,
+    { scale: 1.75 },
+  );
+
+  drawRichText(
+    bmp,
+    [
+      { text: `${vm.lunarYear ?? ''}年 `, ink: BLACK },
+      { text: `[${vm.zodiac ?? ''}]`, ink: RED },
+    ],
+    184,
+    4,
+    { scale: 0.875 },
+  );
+  drawRichText(
+    bmp,
+    [
+      { text: `${vm.lunarDate ?? ''} `, ink: BLACK },
+      { text: `[${vm.weekOfYear ?? ''}周]`, ink: RED },
+    ],
+    184,
+    23,
+    { scale: 0.875 },
+  );
+
+  // ── 星期条（y 48..80）─────────────────────────────────────────────
+  for (let i = 0; i < 7; i++) {
+    const x = MARGIN_X + i * DAY_CELL_W;
+    const weekend = i === 0 || i === 6;
+    bmp.fillRect(x, WEEKDAY_Y, DAY_CELL_W - 1, WEEKDAY_H, weekend ? RED : BLACK);
+    bmp.text(WEEK_CHARS[i]!, x + Math.round((DAY_CELL_W - 1) / 2), WEEKDAY_Y + 8, {
+      font: 'cn16',
+      ink: WHITE,
+      align: 'center',
+      scale: 1,
+    });
+  }
+
+  // ── 月网格 ────────────────────────────────────────────────────────
+  const totalDays = Math.min(31, Math.max(0, vm.cells?.length ?? 0)) || daysInMonth(year, month);
+  if (totalDays <= 0) return bmp;
+  const firstWeekday = new Date(Date.UTC(year, month - 1, 1)).getUTCDay();
+  const weeks = Math.max(1, Math.ceil((firstWeekday + totalDays) / 7));
+  const rowH = Math.floor((GRID_BOTTOM - GRID_TOP) / weeks);
+
+  const cells = vm.cells ?? [];
+  for (let idx = 0; idx < cells.length; idx++) {
+    const cell = cells[idx]!;
+    const day = Number.isFinite(cell.day) ? cell.day : idx + 1;
+    if (day < 1 || day > totalDays) continue;
+    const slot = firstWeekday + day - 1;
+    const row = Math.floor(slot / 7);
+    const col = slot % 7;
+    if (row >= weeks) continue;
+    drawCell(
+      bmp,
+      MARGIN_X + col * DAY_CELL_W,
+      GRID_TOP + row * rowH,
+      DAY_CELL_W - 1,
+      rowH,
+      cell,
+      col,
+    );
+  }
+
+  return bmp;
+}

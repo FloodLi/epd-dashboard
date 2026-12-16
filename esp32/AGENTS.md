@@ -5,9 +5,9 @@
 
 > 当前状态：**空目录，尚未立项/实现**（尚无 `esp32` 专项实施计划；WS 契约由
 > [`../Doc/PLAN-Worker.md`](../Doc/PLAN-Worker.md) §7 定义，是 esp32 固件计划的输入）
-> 上级文档：[`../AGENT.md`](../AGENT.md)（项目总览，§4.2 为 esp32c3 职责）
+> 上级文档：[`../AGENTS.md`](../AGENTS.md)（项目总览，§4.2 为 esp32c3 职责）
 > 契约来源：[`../Doc/PLAN-Worker.md`](../Doc/PLAN-Worker.md) §1.2、§7、§8
-> 固件协议：[`../EPD-nRF5-selfuse/AGENT.md`](../EPD-nRF5-selfuse/AGENT.md)
+> 固件协议：[`../EPD-nRF5-selfuse/AGENTS.md`](../EPD-nRF5-selfuse/AGENTS.md)
 
 ---
 
@@ -223,7 +223,7 @@ Cloudflare Worker  ⇄WebSocket⇄  esp32c3  ⇄BLE GATT⇄  nRF52811（EPD-nRF5
 - **不在本机安装依赖 / 不编固件**（项目统一约束）；编译、烧录在具备工具链的机器或 CI 执行，不要声称本地编译验证过。
 - 本机可做的验证：协议编解码单测（JSON / 二进制帧）、RLE 与 `html/js/rle.js` 逐字节对比、状态机逻辑审查。
 - 真机验证必须覆盖：首连/断开重连、MTU 244 下分块写入、三色无错位、BUSY 等待、双屏串行、拔电重启后 in-flight 重发。
-- 固件侧约定与红线（型号 ID、RLE、引脚、0x29000 上限等）见 `../EPD-nRF5-selfuse/AGENT.md` §9，本工程不得要求改动固件绕过问题。
+- 固件侧约定与红线（型号 ID、RLE、引脚、0x29000 上限等）见 `../EPD-nRF5-selfuse/AGENTS.md` §9，本工程不得要求改动固件绕过问题。
 - 文档同步：WS 协议或 BLE 序列有任何变更，必须同时更新 `../Doc/PLAN-Worker.md` §7 与 `worker/src/ws/protocol.ts`（若已存在）。
 
 ---
@@ -245,10 +245,10 @@ Cloudflare Worker  ⇄WebSocket⇄  esp32c3  ⇄BLE GATT⇄  nRF52811（EPD-nRF5
 
 | 路径 | 内容 |
 |---|---|
-| `../AGENT.md` | 项目总览：链路、硬件清单、BLE 契约摘要、单 Worker 架构决策 |
+| `../AGENTS.md` | 项目总览：链路、硬件清单、BLE 契约摘要、单 Worker 架构决策 |
 | `../Doc/PLAN-Worker.md` | Worker 实施计划；§7 WS 协议、§8 串行队列、§10 Phase 4 联调 |
 | `../Doc/PLAN.md` | 固件总开发计划与阶段进度 |
-| `../EPD-nRF5-selfuse/AGENT.md` | 固件目录、BLE 命令、RLE、驱动、红线 |
+| `../EPD-nRF5-selfuse/AGENTS.md` | 固件目录、BLE 命令、RLE、驱动、红线 |
 | `../EPD-nRF5-selfuse/EPD/EPD_service.h` / `.c` | 命令枚举、RLE 解压、服务端行为（只读参考） |
 | `../EPD-nRF5-selfuse/main.c` | 广播名、广播超时、睡眠行为（只读参考） |
 | `../EPD-nRF5-selfuse/html/js/main.js` | BLE 连接/命令时序/分块/流控参考实现 |

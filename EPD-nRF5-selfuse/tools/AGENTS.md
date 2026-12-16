@@ -3,7 +3,7 @@
 本目录是「编译完到能刷进设备」之间的桥梁：打包 DFU/整包、合并 hex、生成字体。
 固件本体不在这里，构建入口是仓库根的 `Makefile.nRF52`。
 
-协议与型号见 `EPD/AGENT.md`、排版见 `GUI/AGENT.md`、全局约定见根 `agent.md`。
+协议与型号见 `EPD/AGENTS.md`、排版见 `GUI/AGENTS.md`、全局约定见根 `AGENTS.md`。
 
 ---
 

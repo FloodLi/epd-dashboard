@@ -1,4 +1,4 @@
-// EPD-nRF5-selfuse BLE 命令 / UUID / 通知解析（固件契约见 EPD-nRF5-selfuse/AGENT.md §5.2）。
+// EPD-nRF5-selfuse BLE 命令 / UUID / 通知解析（固件契约见 EPD-nRF5-selfuse/AGENTS.md §5.2）。
 // 纯函数，浏览器与 Node 单测共用；不依赖 DOM / Web Bluetooth 类型。
 
 export const EPD_SERVICE_UUID = '62750001-d828-918d-fb46-b6c11c675aec';

@@ -2,7 +2,7 @@
 
 > 工作区：`epd-dashboard/`（**不是 git 仓库**）
 > 目标目录：`worker/`（单数，只创建一个 Worker）
-> 关联计划：[AGENT.md](../AGENT.md) §7 架构决策、[PLAN.md](./PLAN.md)（固件）、[PLAN-UC8179-583-display-fix.md](./PLAN-UC8179-583-display-fix.md)
+> 关联计划：[AGENTS.md](../AGENTS.md) §7 架构决策、[PLAN.md](./PLAN.md)（固件）、[PLAN-UC8179-583-display-fix.md](./PLAN-UC8179-583-display-fix.md)
 > 硬件：P1 5.83" UC8179 648×480 黑白红（型号 ID `0x10`）
 > 计划创建日期：2026-12-15
 > 存放位置：**仓库外**（`epd-dashboard/Doc/PLAN-Worker.md`），不提交 GitHub
@@ -174,7 +174,7 @@ GET https://api.caiyunapp.com/v2.6/{token}/{经度},{纬度}/weather
 
 ## 2. 系统架构
 
-### 2.1 单 Worker 拓扑（沿用 AGENT.md §7 决策）
+### 2.1 单 Worker 拓扑（沿用 AGENTS.md §7 决策）
 
 ```
 worker/
@@ -569,7 +569,7 @@ enabled = true
 
 - `5 * * * *`：每小时第 5 分钟刷新天气
 - `0 3 * * *`：凌晨 3 点整刷一次（消残影）
-- **`run_worker_first` 是必须的**：否则 `/device/ws` 会被静态资源 404 掉（AGENT.md §7 实现注意）
+- **`run_worker_first` 是必须的**：否则 `/device/ws` 会被静态资源 404 掉（AGENTS.md §7 实现注意）
 
 ### 6.2 D1 表结构（`schema.sql`）
 
@@ -641,7 +641,7 @@ export default {
 export { Gateway } from './do/gateway';
 ```
 
-> **WS 鉴权放 header**（`X-Gateway-Token`），**不放 query string**（query 会进日志，AGENT.md §7）。
+> **WS 鉴权放 header**（`X-Gateway-Token`），**不放 query string**（query 会进日志，AGENTS.md §7）。
 > 浏览器 `WebSocket` API 不能设自定义 header ⇒ 管理页的「WS 调试」走 `/api/status` 的 SSE 或轮询，不走 `/device/ws`。
 
 ---
@@ -956,10 +956,12 @@ async alarm()    { /* 检查超时 → 重试或失败 → dispatch() */ }
 
 ### Phase 5 — 收尾
 
-- [ ] **W5-1** 其余模板（calendar / dashboard / todo / …）逐张补版式
-- [ ] **W5-2** 监控：`observability` + 失败告警（可选：`wrangler tail` 手动看）
-- [ ] **W5-3** 文档：`worker/README.md`（部署步骤 / secret 设置 / D1 初始化）
-- [ ] **W5-4** 成本核对（见 §11 风险表的平台限额）
+- [x] **W5-1** 其余模板（calendar / dashboard / todo / agenda / timetable / datecard / poetry）逐张补版式
+- [x] **W5-2** 监控：`observability` + 失败告警（可选 `ALERT_WEBHOOK_URL`；`wrangler tail` 手动看）
+- [x] **W5-3** 文档：`worker/README.md`（部署步骤 / secret 设置 / D1 初始化）
+- [x] **W5-4** 成本核对（见 §11 风险表的平台限额）
+
+> 当前状态：W5-1~W5-4 完成（2026-12-17，`npm test` 58/58 通过）。新增 `src/render/templates/{layout,lunar,samples,types,calendar,dashboard,todo,agenda,timetable,datecard,poetry}.ts`（648×480 三色，右上角电量区留白；农历/节气/节日/周数纯计算与固件表对齐）、`src/alert.ts`（任务最终失败时可选 Webhook 告警）、`test/phase5.test.mjs`、`worker/README.md`；`build-public.mjs` 纳入新同构模块并重生成 `public/js/`；`charset-weather.txt` 扩展并重生成 `glyphs.ts`（CN16 711 字）；`/api/preview` 与管理页模板下拉支持全部 8 个模板。其余模板当前使用 `samples.ts` 示例 VM（按 `now` 计算），真实数据源后续接入 `Gateway.renderJob`；`tsc --noEmit`、云端部署与真机视觉效果待环境验证。
 
 ---
 
@@ -967,8 +969,8 @@ async alarm()    { /* 检查超时 → 重试或失败 → dispatch() */ }
 
 | 风险 | 影响 | 应对 |
 |---|---|---|
-| **CPU 时间超 Free 额度**（10 ms/次） | 648×480 渲染 + 编码可能 10~40 ms | **上 Workers Paid（$5/月，30 s CPU）**；必要时用 Cache API 缓存渲染结果 |
-| **Bundle 体积** | 中文字形表 + 图标撑大 | 子集化（只用到的字）；Free 3 MiB / Paid 10 MiB 都够 |
+| **CPU 时间超 Free 额度**（10 ms/次） | 648×480 渲染 + 编码可能 10~40 ms | **上 Workers Paid（$5/月，30 s CPU）**；必要时用 Cache API 缓存渲染结果（W5-4 核对结论同此） |
+| **Bundle 体积** | 中文字形表 + 图标撑大 | 子集化（只用到的字）；当前 8 模板 + 709 字形生成 JS 约 0.4 MB，Free 3 MiB / Paid 10 MiB 都够 |
 | **中文缺字** | 城市名显示 □ | 预置 300+ 城市名 + 缺字兜底 + 管理页输入校验 |
 | **彩云 `probability` 字段缺失** | 降水概率显示不了 | §4.4 四级降级链；最终隐藏该行 |
 | **彩云 token 泄漏** | 被盗刷 | 只放 `wrangler secret`，**绝不进前端 / 不入库** |
@@ -995,6 +997,10 @@ async alarm()    { /* 检查超时 → 重试或失败 → dispatch() */ }
 | Cron 粒度 | 1 min | 1 min |
 
 > 4 块屏 × 每小时 1 次 × 24 h = **96 次/天** ⇒ 任何额度都绰绰有余。真正的瓶颈只有 **CPU 10 ms**。
+>
+> **W5-4 核对结论（2026-12-17）**：按 4 屏 × 每小时 1 次 = 96 次/天，再加管理页预览与手动刷新，请求量、D1 读写、DO 请求、Cron 粒度均远低于 Free 上限；
+> 唯一风险为单次渲染/编码 CPU 可能超过 Free 的 10 ms 上限，生产建议开启 Workers Paid（$5/月、30 s CPU），或对重复渲染结果加 Cache API 缓存。
+> 详细表格见 `worker/README.md`「成本核对」。
 
 ---
 
@@ -1007,9 +1013,9 @@ async alarm()    { /* 检查超时 → 重试或失败 → dispatch() */ }
 | Phase 2 | Worker 服务端（D1 / DO / Cron / WS） | 🟨 | 代码与 Node 模拟测试完成；`tsc`/`wrangler dev`/云端 D1 建表待环境 |
 | Phase 3 | 管理页 + Web Bluetooth 直推 | 🟨 | 代码与 Node 模拟固件测试完成（累计 40/40）；真实浏览器 / 真机直推待验证 |
 | Phase 4 | 端到端联调（依赖 esp32c3） | ⬜ | 真机 |
-| Phase 5 | 其余模板 + 收尾 | ⬜ | — |
+| Phase 5 | 其余模板 + 收尾 | 🟨 | 代码与 Node 单测完成（累计 58/58）；模板视觉/真实数据源/部署待验证 |
 
-**总体进度：Phase 0~3 代码已实现（Node 单测 40/40；GitHub Actions 部署工作流 `.github/workflows/worker-deploy.yml` 已配置；`tsc`/`wrangler dev`/云端部署与真机直推验证待环境），Phase 4~5 未开始**
+**总体进度：Phase 0~3 + Phase 5 代码已实现（Node 单测 58/58；GitHub Actions 部署工作流 `.github/workflows/worker-deploy.yml` 已配置；`tsc`/`wrangler dev`/云端部署与真机直推验证待环境），Phase 4 依赖 esp32c3 跳过**
 
 ---
 
@@ -1024,7 +1030,7 @@ async alarm()    { /* 检查超时 → 重试或失败 → dispatch() */ }
 | `worker/src/api/http.ts` | JSON 响应 / 请求体工具 | W2-2 |
 | `worker/src/api/devices.ts` | `/api/devices` CRUD + 校验 | W2-2 |
 | `worker/src/api/refresh.ts` | `/api/refresh` 立即入队 | W2-2 |
-| `worker/src/api/preview.ts` | `/api/preview` PNG 编码（示例数据取自 `src/weather/sample.ts`） | W2-2 |
+| `worker/src/api/preview.ts` | `/api/preview` PNG 编码（支持全部 8 个模板；weather 示例取自 `src/weather/sample.ts`，其余用 `samples.ts`） | W2-2 / W5-1 |
 | `worker/src/api/weather.ts` | `/api/weather`：按别名/城市返回 `WeatherVM` JSON（彩云失败回退示例） | W3 |
 | `worker/src/ws/protocol.ts` | WS 消息类型 + 数据帧编解码 | W2-3 |
 | `worker/src/do/gateway.ts` | Durable Object（WS + 渲染 + 队列宿主） | W2-4 |
@@ -1045,8 +1051,8 @@ async alarm()    { /* 检查超时 → 重试或失败 → dispatch() */ }
 | `worker/src/ble/commands.ts` | BLE UUID / 命令 / `epd_config_t` / 通知解析 | W3-2 |
 | `worker/src/ble/session.ts` | `EpdBleSession`：握手、双平面分块写入与流控、REFRESH | W3-2 / W3-4 |
 | `worker/src/ble/compat.ts` | Web Bluetooth 兼容性提示（Safari / iOS → Bluefy） | W3-6 |
-| `worker/public/index.html` | 管理页 | W3-1 |
-| `worker/public/app.js` | 管理页逻辑 + Web Bluetooth 直推 | W3-2 / W3-4 |
+| `worker/public/index.html` | 管理页（模板下拉支持 8 个模板） | W3-1 / W5-1 |
+| `worker/public/app.js` | 管理页逻辑 + Web Bluetooth 直推（模板下拉 8 项） | W3-2 / W3-4 / W5-1 |
 | `worker/public/style.css` | 管理页样式 | W3-1 |
 | `worker/public/js/**` | **生成产物**：`scripts/build-public.mjs` 由同构 TS 生成的浏览器 ESM | W3 |
 | `worker/scripts/gen-glyphs.mjs` | 离线字形表生成（CN16 + NUM16） | W0-4 / W1-4 |
@@ -1054,7 +1060,15 @@ async alarm()    { /* 检查超时 → 重试或失败 → dispatch() */ }
 | `worker/scripts/build-public.mjs` | 生成 `public/js/` 浏览器同构模块（零依赖 `stripTypeScriptTypes`） | W3 |
 | `worker/test/phase1.test.mjs` | 彩云归一化/降级/重试 + 天气版式/图标/字形覆盖 | W1 |
 | `worker/test/phase3.test.mjs` | RLE 等价 / BLE 会话模拟固件 / 预览 / 天气 JSON / `/api/weather` / 兼容性 / 产物同步 | W3 |
-| `worker/scripts/charset-weather.txt` | 中文字符集 | W1-4 |
+| `worker/scripts/charset-weather.txt` | 中文字符集（城市名 + 8 模板固定文案/示例数据，W5 扩展） | W1-4 / W5-1 |
+| `worker/src/render/templates/types.ts` | 其余模板 VM 类型 | W5-1 |
+| `worker/src/render/templates/layout.ts` | 版式共用工具（顶栏/折行/标签/复选框/圆/富文本/时间分解） | W5-1 |
+| `worker/src/render/templates/lunar.ts` | 农历/干支/生肖/二十四节气/节日/2026 放假表/ISO 周数（移植固件表） | W5-1 |
+| `worker/src/render/templates/samples.ts` | 其余模板示例 VM（纯计算，无外部数据源时使用） | W5-1 |
+| `worker/src/render/templates/{calendar,dashboard,todo,agenda,timetable,datecard,poetry}.ts` | 7 个模板版式（648×480 三色，电量区留白） | W5-1 |
+| `worker/src/alert.ts` | 可选失败告警（`ALERT_WEBHOOK_URL`，job 最终失败时 POST） | W5-2 |
+| `worker/test/phase5.test.mjs` | Phase 5 单测（农历/节气/节日/7 模板版式/电量区/无缺字/预览/告警） | W5-1 / W5-2 |
+| `worker/README.md` | 部署步骤 / secret / D1 初始化 / 模板 / 监控 / 成本核对 | W5-3 / W5-4 |
 
 **只读参考**（不改）：
 
@@ -1077,5 +1091,5 @@ async alarm()    { /* 检查超时 → 重试或失败 → dispatch() */ }
 - 本文件与其它 `PLAN*.md` 均**留在仓库外**，不提交 GitHub。
 - **不改 `EPD-nRF5-selfuse/` 下任何固件代码**（用户已拍板）。
 - **`public/js/` 是生成产物**：改动 `src/render/*`、`src/weather/{types,json}.ts`、`src/ble/*` 后运行 `npm run build:public`；不手改生成文件。
-- 提交信息建议：`feat(worker): 5.83" 天气模板渲染 + 多屏串行推送队列 + 管理页/Web Bluetooth 直推`
+- 提交信息建议：`feat(worker): 8 模板渲染 + 多屏串行推送队列 + 管理页/Web Bluetooth 直推 + 部署工作流`
 - 每次只推进一个 Phase，逐项勾选 §12 进度表。

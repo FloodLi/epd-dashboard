@@ -6,6 +6,7 @@
 //   POST /scan        让网关扫描附近设备（结果由 esp32c3 以 scan_result 回传）
 
 import type { Env } from '../env.ts';
+import { notifyFailure } from '../alert.ts';
 import type { DeviceRow } from '../api/devices.ts';
 import { isValidAlias } from '../api/devices.ts';
 import { jsonResponse, readJsonObject } from '../api/http.ts';
@@ -433,6 +434,7 @@ export class Gateway {
         if (outcome.kind === 'retry') {
           await this.sendJob(outcome.job);
         } else if (outcome.kind === 'failed') {
+          this.alertFailure(job, errorMessage(err));
           await this.dispatchInternal();
         }
         return;
@@ -693,6 +695,7 @@ export class Gateway {
       this.renderedJobId = null;
       this.renderedPlanes = null;
       this.lastSentJobId = null;
+      this.alertFailure(outcome.job, outcome.message);
       await this.dispatchInternal();
     }
   }
@@ -729,6 +732,7 @@ export class Gateway {
             this.renderedJobId = null;
             this.renderedPlanes = null;
             this.lastSentJobId = null;
+            this.alertFailure(outcome.job, outcome.message);
             await this.dispatchInternal();
           }
         }
@@ -754,6 +758,18 @@ export class Gateway {
     } catch {
       // ignore
     }
+  }
+
+  /** 失败告警（可选；未配置 ALERT_WEBHOOK_URL 时静默跳过）。 */
+  private alertFailure(job: QueueJob | undefined, message: string): void {
+    if (!job) return;
+    notifyFailure(this.env, {
+      alias: job.alias,
+      message,
+      at: this.now(),
+      template: job.template,
+      jobId: job.id,
+    });
   }
 
   // ── 状态快照 ───────────────────────────────────────────────────────

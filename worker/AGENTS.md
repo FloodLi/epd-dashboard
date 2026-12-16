@@ -3,10 +3,10 @@
 本文件面向在 `worker/` 目录中工作的 AI 编码智能体与开发者，定义该目录的职责边界、已冻结的跨端契约与实现红线。
 实施细节（版式坐标、颜色映射、阶段任务）以 [`../Doc/PLAN-Worker.md`](../Doc/PLAN-Worker.md) 为准。
 
-> 当前状态：**Phase 3 代码已实现**（Phase 0 渲染原语/字形表、Phase 1 weather 模板与彩云归一化/预览、Phase 2 D1/DO/API/WS 协议/队列、Phase 3 管理页 + Web Bluetooth 直推已完成；`npm test` 40/40 通过；GitHub Actions 部署工作流 `.github/workflows/worker-deploy.yml` 已创建；`tsc --noEmit`、`wrangler dev`、云端 D1 建表/secret 与真实浏览器/真机直推待验证）
-> 上级文档：[`../AGENT.md`](../AGENT.md)（项目总览，§7 为单 Worker 架构决策）
+> 当前状态：**Phase 0~3 + Phase 5 已实现**（Phase 5 W5-1~W5-4：其余 7 个模板 calendar/dashboard/todo/agenda/timetable/datecard/poetry 与 `layout.ts`/`lunar.ts`/`samples.ts`、可选失败告警 `src/alert.ts`、`worker/README.md`、成本核对；`npm test` 58/58 通过；GitHub Actions 部署工作流 `.github/workflows/worker-deploy.yml` 已配置；`tsc --noEmit`、`wrangler dev`、云端 D1 建表/secret 与真实浏览器/真机直推待验证；Phase 4 依赖 esp32c3 跳过）
+> 上级文档：[`../AGENTS.md`](../AGENTS.md)（项目总览，§7 为单 Worker 架构决策）
 > 实施计划：[`../Doc/PLAN-Worker.md`](../Doc/PLAN-Worker.md)
-> 固件契约：[`../EPD-nRF5-selfuse/AGENT.md`](../EPD-nRF5-selfuse/AGENT.md)
+> 固件契约：[`../EPD-nRF5-selfuse/AGENTS.md`](../EPD-nRF5-selfuse/AGENTS.md)
 
 ---
 
@@ -43,7 +43,7 @@
 | MTU / 分块 | 固件 MTU 247，notify 上报 `mtu=244`，BLE 分块 `mtu - 2 = 242` |
 | 型号 ID | `0x10` = 648×480 三色 UC8179；`0x11` = 648×480 黑白 |
 
-BLE 命令（详见 `EPD-nRF5-selfuse/AGENT.md` §5.2）：
+BLE 命令（详见 `EPD-nRF5-selfuse/AGENTS.md` §5.2）：
 
 | 命令 | 值 | 说明 |
 |---|---|---|
@@ -121,6 +121,10 @@ red   = Uint8Array(height * byteWidth)           // 38,880 B
 - `GET /api/weather?alias=<别名>` 或 `?city=北京&lon=…&lat=…` 返回 `WeatherVM` JSON（时间字段为 epoch ms）：
   `{ ok: true, source: 'caiyun' | 'sample', weather }`。彩云 token 仍只在 Worker 内使用；无 token / 坐标 / 请求失败回退示例数据，响应中绝不出现 token。
 - 浏览器端用同构模块渲染预览与直推：`src/render/*`、`src/weather/{types,json}.ts`、`src/ble/*` 由 `scripts/build-public.mjs`（Node 内置 `stripTypeScriptTypes`，零依赖）生成到 `public/js/`，相对 import 的 `.ts` 改写为 `.js`。**改完同构模块必须运行 `npm run build:public`**。
+- 模板注册表 `src/render/templates/index.ts` 共 8 个模板：`weather` / `calendar` / `dashboard` / `todo` / `agenda` / `timetable` / `datecard` / `poetry`。
+  `weather` 由彩云数据渲染；其余模板当前由同构纯计算的示例 VM（`src/render/templates/samples.ts`，基于 `now` 生成农历/节气/周数与示例文案）渲染，
+  `renderTemplate({ template, weather, now, data })` 支持显式传入 `data` 覆盖。所有模板右上角电量区（`x>=576, y<44`）必须留白。
+- 新增模板文案汉字需追加到 `scripts/charset-weather.txt` 并重跑 `npm run glyphs`（`src/render/glyphs.ts` 为生成产物，不手改）；`test/phase5.test.mjs` 会捕获缺字告警。
 - Web Bluetooth 直推：`src/ble/session.ts` 的 `EpdBleSession` 按 `html/js/main.js` 时序发送 `INIT → WRITE_IMAGE(黑面, 'bw') → WRITE_IMAGE(红面, 'red') → REFRESH`，流控为每 50 个无响应写插 1 个带响应写；`REFRESH` 后无 BUSY 回执通道，页面只提示等待约 2~3 s。
 
 ---
@@ -146,7 +150,7 @@ worker/（单脚本）
 | WS 连接、待发队列、in-flight job、最后在线 | **DO storage**（SQLite 后端） | 连接态只能 DO 持有 |
 | 渲染结果缓存（可选） | Cache API | 省 CPU |
 
-关键决策（详见 `../AGENT.md` §7 与 `Doc/PLAN-Worker.md` §2、§8）：
+关键决策（详见 `../AGENTS.md` §7 与 `Doc/PLAN-Worker.md` §2、§8）：
 
 - **渲染在 DO 里做**：DO 单线程串行，天然对齐「一块画完再画下一块」，也不必跨进程传 78 KB。
 - **队列全局单条**：esp32c3 同一时刻只能维持一条 BLE 连接，且固件 `m_epd` 是单例。
@@ -177,6 +181,7 @@ PENDING → SENT → WRITING_B → WRITING_R → REFRESHING → DONE
 ```
 worker/
 ├── wrangler.toml               # D1 / DO / assets / cron / observability
+├── README.md                   # 部署步骤 / secret 设置 / D1 初始化 / 模板与成本说明（W5-3）
 ├── package.json                # 仅 devDependencies：wrangler、typescript、@cloudflare/workers-types
 ├── tsconfig.json
 ├── schema.sql                  # D1 建表
@@ -184,7 +189,8 @@ worker/
 │   ├── phase0.test.mjs         # 位平面比对 + 字形生成器单测（node --test）
 │   ├── phase1.test.mjs         # 彩云归一化/降级/重试 + 天气版式/图标/字形覆盖
 │   ├── phase2.test.mjs         # 协议/设备 CRUD/PNG/队列状态机/Gateway 串行/重试/重连/路由/Cron
-│   └── phase3.test.mjs         # RLE 等价/模拟固件 BLE 会话/预览/天气 JSON//api/weather/产物同步
+│   ├── phase3.test.mjs         # RLE 等价/模拟固件 BLE 会话/预览/天气 JSON//api/weather/产物同步
+│   └── phase5.test.mjs         # 农历/节气/节日/周数 + 7 个新模板版式/电量区/无缺字/预览/可选告警
 ├── scripts/
 │   ├── gen-glyphs.mjs          # 离线：BDF / Unifont-HEX → 字形表 TS（提交产物）
 │   ├── build-preview.mjs       # 生成纯净假数据预览 public/preview.html
@@ -199,6 +205,7 @@ worker/
 │   └── js/                     # ★ 生成产物：src/render、src/weather/{types,json}、src/ble → 浏览器 ESM
 └── src/
     ├── index.ts                # fetch 分流 + scheduled + 导出 Gateway
+    ├── alert.ts                # 可选失败告警（ALERT_WEBHOOK_URL，job 最终失败时 POST）
     ├── env.ts                  # 绑定类型（DB / GATEWAY / ASSETS / secret）
     ├── api/
     │   ├── http.ts             # JSON 响应 / 请求体工具
@@ -217,7 +224,18 @@ worker/
     │   ├── planes.ts           # 三色位平面 → RGBA（预览 canvas）
     │   └── templates/
     │       ├── weather.ts      # 5.83" 天气版式
-    │       └── index.ts        # 模板注册表
+    │       ├── calendar.ts     # 月历（农历/节气/节日/休班）
+    │       ├── dashboard.ts    # 总览（天气 + 留言/日程/待办）
+    │       ├── todo.ts         # 待办分组
+    │       ├── agenda.ts       # 日程列表
+    │       ├── timetable.ts    # 课程表
+    │       ├── datecard.ts     # 日期卡
+    │       ├── poetry.ts       # 古诗词
+    │       ├── layout.ts       # 版式共用工具（顶栏/折行/标签/复选框/圆等）
+    │       ├── lunar.ts        # 农历/干支/生肖/节气/节日/周数纯计算
+    │       ├── samples.ts      # 其余模板示例 VM（纯计算）
+    │       ├── types.ts        # 模板 VM 类型
+    │       └── index.ts        # 模板注册表（8 个模板）
     ├── ble/                    # ★ 浏览器 Web Bluetooth 直推（纯逻辑，可 Node 单测）
     │   ├── rle.ts              # RLE 压缩 + 按码边界分块 + 解码校验
     │   ├── commands.ts         # UUID / 命令 / epd_config_t / 通知解析
@@ -257,7 +275,7 @@ D1 主表 `devices`：主键 `alias`（`[a-z0-9_-]{1,32}`）、`name`、`adv_nam
   通过 GitHub Actions 工作流 `.github/workflows/worker-deploy.yml` 执行，或在 Cloudflare 控制台 / 另一台机器执行。
 - 每阶段按 `Doc/PLAN-Worker.md` §10 的交付物与 DoD 验收，并同步勾选 §10 与 §12 进度表。
 - 最低验证组合：
-  - `npm test`（当前 40/40：Phase 0~3 全部单测，含 Node 模拟 esp32c3 全流程、D1/SQLite 适配、模拟 nRF52811 的 BLE 直推全流程）；
+  - `npm test`（当前 58/58：Phase 0~3 + Phase 5 全部单测，含 Node 模拟 esp32c3 全流程、D1/SQLite 适配、模拟 nRF52811 的 BLE 直推全流程）；
   - `toPlanes()` 与 `html/js/dithering.js` 的 `processImageData(..., 'threeColor')` 逐字节比对；
   - `src/ble/rle.ts` 与 `html/js/rle.js` 逐字节等价测试；
   - 改动同构模块后运行 `npm run build:public`，`phase3.test.mjs` 会校验 `public/js/` 与 `src/` 同步；
@@ -265,14 +283,14 @@ D1 主表 `devices`：主键 `alias`（`[a-z0-9_-]{1,32}`）、`name`、`adv_nam
   - 模拟 esp32c3（`wscat` / Node 脚本）跑通 `hello → job → 二进制帧 → ack(refreshed)`；
   - 管理页在 Chrome/Edge（桌面）或 Bluefy（iOS）验证 Web Bluetooth；Safari 需提示。
 - `wrangler.toml` 为唯一绑定配置来源；改绑定后同步检查 `run_worker_first`、DO migration、Cron。
-- secret 清单：`CAIYUN_TOKEN`、`GATEWAY_WS_TOKEN`（仅通过 GitHub Actions / `wrangler secret put` 注入，不写入仓库）。
+- secret 清单：`CAIYUN_TOKEN`、`GATEWAY_WS_TOKEN`（必填）与可选 `ALERT_WEBHOOK_URL`（仅通过 GitHub Actions / `wrangler secret put` 注入，不写入仓库）。
 
 ### 6.1 GitHub Actions 部署（`.github/workflows/worker-deploy.yml`）
 
 - **触发**：**仅手动**（`workflow_dispatch`），在 GitHub Actions 页面运行 `Deploy Worker`；无 push / PR 自动触发。
-- **`test` job**：Node 22，零依赖执行 `npm test`（40/40）与 `node --check public/app.js`（无需 `npm install`）。
-- **`deploy` job**：测试通过后先由 preflight 校验 4 个 repository secrets → `cloudflare/wrangler-action@v4`（Wrangler 4）执行 `wrangler deploy`（D1 按 `database_name` 自动创建/查找，无需 `database_id`），并通过 `secrets` 输入同步 `CAIYUN_TOKEN`、`GATEWAY_WS_TOKEN`。
-- **必配 GitHub repository secrets**：`CLOUDFLARE_API_TOKEN`（Workers Scripts 编辑权限；建 D1 还需 D1 编辑权限）、`CLOUDFLARE_ACCOUNT_ID`、`CAIYUN_TOKEN`、`GATEWAY_WS_TOKEN`。
+- **`test` job**：Node 22，零依赖执行 `npm test`（58/58）与 `node --check public/app.js`（无需 `npm install`）。
+- **`deploy` job**：测试通过后先由 preflight 校验 4 个必填 repository secrets、逐项探测 Cloudflare token 权限 → `cloudflare/wrangler-action@v4`（Wrangler 4）执行 `wrangler deploy`（D1 按 `database_name` 自动创建/查找，无需 `database_id`）→ 部署成功后用 `wrangler secret bulk` 同步 `CAIYUN_TOKEN`、`GATEWAY_WS_TOKEN`（以及可选 `ALERT_WEBHOOK_URL`）。
+- **必配 GitHub repository secrets**：`CLOUDFLARE_API_TOKEN`（Workers Scripts 编辑权限；建 D1 还需 D1 编辑权限）、`CLOUDFLARE_ACCOUNT_ID`、`CAIYUN_TOKEN`、`GATEWAY_WS_TOKEN`；可选 `ALERT_WEBHOOK_URL`。
 - **首次部署前一次性操作**：直接部署即可（`wrangler.toml` 不写 `database_id`，Wrangler 会按 `database_name = "epd-dashboard-db"` 查找，缺失则自动创建并绑定）→ 首次部署成功后执行 `wrangler d1 execute epd-dashboard-db --remote --file=schema.sql` 建表。
 - 根 `.gitignore` 的 `render/` 已改为 `/render/`：否则会误忽略 `worker/src/render/` 与 `worker/public/js/render/`，GitHub checkout 后会缺文件导致部署失败。
 
@@ -280,7 +298,7 @@ D1 主表 `devices`：主键 `alias`（`[a-z0-9_-]{1,32}`）、`name`、`adv_nam
 
 ## 7. 红线（不要做的事）
 
-1. **不把 `CAIYUN_TOKEN` / `GATEWAY_WS_TOKEN` 写进代码、前端、D1 或日志**。
+1. **不把 `CAIYUN_TOKEN` / `GATEWAY_WS_TOKEN` / `ALERT_WEBHOOK_URL` 写进代码、前端、D1 或日志**。
 2. **永不发送 `SET_CONFIG (0x90)`**；管理页也不提供改 `wakeup_pin` 的入口（否则设备 System OFF）。
 3. **WS 鉴权不放 query string**；`/device/ws` 与 `/api/*` 必须保留在 `run_worker_first`。
 4. **不改 `EPD-nRF5-selfuse/` 下任何固件代码**；不声称在本地部署或构建验证过。
@@ -295,13 +313,14 @@ D1 主表 `devices`：主键 `alias`（`[a-z0-9_-]{1,32}`）、`name`、`adv_nam
 
 | 我想… | 去哪 |
 |---|---|
-| 查总架构与单 Worker 决策 | `../AGENT.md` §7 |
+| 查总架构与单 Worker 决策 | `../AGENTS.md` §7 |
 | 查实施顺序、任务清单、进度 | `../Doc/PLAN-Worker.md` §10 / §12 |
 | 查 weather 版式坐标与字段映射 | `../Doc/PLAN-Worker.md` §4 |
+| 查部署步骤 / secret / D1 初始化 | `README.md` |
 | 查 WS 消息格式与阶段语义 | `../Doc/PLAN-Worker.md` §7（本文件 §2.4 摘要） |
 | 查 D1 表结构 | `../Doc/PLAN-Worker.md` §6.2 |
 | 查队列状态机与超时 | `../Doc/PLAN-Worker.md` §8 |
-| 查 BLE 命令 / RLE / 三色打包参考实现 | `../EPD-nRF5-selfuse/AGENT.md` §5.2~5.3、`html/js/{main,rle,dithering}.js` |
+| 查 BLE 命令 / RLE / 三色打包参考实现 | `../EPD-nRF5-selfuse/AGENTS.md` §5.2~5.3、`html/js/{main,rle,dithering}.js` |
 | 查管理页 BLE 直推逻辑（握手 / 流控 / 分块） | `src/ble/{session,commands,rle,compat}.ts`、`public/app.js` |
 | 查彩云 API 契约 | `../refs/彩云API.md` |
 | 查版式原稿 | `../refs/images/weather-42.png` 等 `*-42.png` |

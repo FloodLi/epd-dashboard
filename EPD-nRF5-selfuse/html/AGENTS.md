@@ -7,7 +7,7 @@
 `EPD-nRF5-selfuse/html/` 目录发布到 GitHub Pages（`https://tsl0922.github.io/EPD-nRF5`）。
 本地可直接双击 `index.html`，或起任意静态服务器。
 
-固件侧协议见 `EPD/AGENT.md` §6；全局约定见仓库根 `agent.md`。
+固件侧协议见 `EPD/AGENTS.md` §6；全局约定见仓库根 `AGENTS.md`。
 
 ---
 
