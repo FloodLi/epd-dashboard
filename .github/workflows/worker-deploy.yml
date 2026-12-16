@@ -51,6 +51,54 @@ jobs:
           done
           exit "$missing"
 
+      # 首次部署时 Worker 还不存在，而 `wrangler deploy` 在有任何绑定时会先读
+      # /workers/scripts/<name>/secrets 做冲突检查；Cloudflare 对不存在的 script
+      # 返回 403 "No access to the specified resource"（不是 Wrangler 认的 10007），
+      # deploy 会直接中断。所以先用一个无绑定的占位脚本把 Worker 建出来。
+      - name: Ensure Worker exists
+        working-directory: worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          api="https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}"
+
+          resp=$(curl -sS -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+            "${api}/workers/services/epd-dashboard")
+
+          if [ "$(printf '%s' "$resp" | jq -r '.success')" = "true" ]; then
+            # script 为非 null 说明已经部署过，直接进入正常 deploy
+            if [ -n "$(printf '%s' "$resp" | jq -r '.result.default_environment.script // empty')" ]; then
+              echo "Worker epd-dashboard 已存在，跳过占位创建"
+              exit 0
+            fi
+          else
+            # 只有「确实不存在」才继续；其余（权限、账户不匹配等）直接报错，避免掩盖真实原因
+            err_code=$(printf '%s' "$resp" | jq -r '.errors[0].code // 0')
+            if [ "$err_code" != "10007" ] && [ "$err_code" != "10090" ]; then
+              echo "::error::读取 Worker 元数据失败（code=${err_code}）：$(printf '%s' "$resp" | jq -r '.errors[0].message // "unknown"')"
+              echo "::error::请确认 CLOUDFLARE_API_TOKEN 具备 Account → Workers Scripts → Edit，且 CLOUDFLARE_ACCOUNT_ID 与该 token 属于同一账户"
+              exit 1
+            fi
+          fi
+
+          # Worker 不存在：先上传一个无绑定占位脚本把脚本建出来，
+          # 之后的 deploy 才能通过 pre-upload 的远端 secrets 检查。
+          tmp=$(mktemp -d)
+          printf '%s\n' \
+            'name = "epd-dashboard"' \
+            'main = "placeholder.js"' \
+            'compatibility_date = "2026-12-01"' \
+            > "$tmp/placeholder.toml"
+          printf '%s\n' \
+            'export default { async fetch() { return new Response("placeholder", { status: 503 }); } };' \
+            > "$tmp/placeholder.js"
+
+          echo "创建占位 Worker epd-dashboard（随后的 deploy 会覆盖为真实脚本）"
+          cd "$tmp"
+          npx --yes wrangler@4 deploy --config "$tmp/placeholder.toml"
+
       - name: Deploy with Wrangler
         id: deploy
         uses: cloudflare/wrangler-action@v4
