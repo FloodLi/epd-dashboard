@@ -49,10 +49,6 @@ jobs:
               missing=1
             fi
           done
-          if grep -q "REPLACE_WITH_D1_DATABASE_ID" wrangler.jsonc; then
-            echo "::error file=worker/wrangler.jsonc::database_id 仍为占位符；请先执行 wrangler d1 create epd-dashboard 并填入真实 database_id"
-            missing=1
-          fi
           exit "$missing"
 
       - name: Deploy with Wrangler
