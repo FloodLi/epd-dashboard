@@ -91,7 +91,7 @@ Worker 计划分阶段推进：**Phase 0** 工程骨架与渲染原语 → **Pha
 | `CAIYUN_TOKEN` | 彩云天气 API token（部署时同步为 Worker secret） |
 | `GATEWAY_WS_TOKEN` | `/device/ws` 鉴权 token（部署时同步为 Worker secret） |
 
-首次部署前一次性操作：创建 D1 数据库 `epd-dashboard` → 将真实 `database_id` 填入 `worker/wrangler.jsonc`（替换 `REPLACE_WITH_D1_DATABASE_ID`）→ 执行 `schema.sql` 建表。若 `database_id` 仍是占位符，工作流会在 preflight 直接报错并停止。
+首次部署前一次性操作：D1 数据库 `epd-dashboard-db` 由 `wrangler deploy` 按 `database_name` 自动创建并绑定（`worker/wrangler.toml` 不再写 `database_id`，无需手工填 UUID）；首次部署成功后再执行 `schema.sql` 建表：`wrangler d1 execute epd-dashboard-db --remote --file=schema.sql`。
 
 ---
 

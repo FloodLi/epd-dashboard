@@ -1,5 +1,5 @@
--- D1 建表（epd-dashboard）
--- 执行：wrangler d1 execute epd-dashboard --file=schema.sql（云端/有 wrangler 的环境）
+-- D1 建表（epd-dashboard-db）
+-- 执行：wrangler d1 execute epd-dashboard-db --file=schema.sql（云端/有 wrangler 的环境）
 
 CREATE TABLE IF NOT EXISTS devices (
   alias         TEXT PRIMARY KEY,              -- 别名，URL 安全：[a-z0-9_-]{1,32}

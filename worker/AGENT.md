@@ -153,7 +153,7 @@ worker/（单脚本）
 - **无网关在线不丢 job**：队列只堆积；同一别名去重保留最新；上线后推完。
 - **不抢 120 s 广播窗口**：默认 `wakeup_pin = 0xFF`，广播 120 s 超时后自动重启，永远可连；
   因此 Worker 永不发 `SET_CONFIG (0x90)`。
-- **路由保护**：`wrangler.jsonc` 必须配置 `assets.run_worker_first: ["/device/ws", "/api/*"]`，否则 WS 会被静态资源吃掉。
+- **路由保护**：`wrangler.toml` 必须配置 `assets.run_worker_first: ["/device/ws", "/api/*"]`，否则 WS 会被静态资源吃掉。
 - **Cron**：`5 * * * *` 每小时刷新天气；`0 3 * * *` 凌晨消残影。
 
 DO 队列状态机与超时（`src/queue/dispatcher.ts`）：
@@ -176,7 +176,7 @@ PENDING → SENT → WRITING_B → WRITING_R → REFRESHING → DONE
 
 ```
 worker/
-├── wrangler.jsonc              # D1 / DO / assets / cron / observability
+├── wrangler.toml               # D1 / DO / assets / cron / observability
 ├── package.json                # 仅 devDependencies：wrangler、typescript、@cloudflare/workers-types
 ├── tsconfig.json
 ├── schema.sql                  # D1 建表
@@ -264,16 +264,16 @@ D1 主表 `devices`：主键 `alias`（`[a-z0-9_-]{1,32}`）、`name`、`adv_nam
   - 类型检查（`tsc --noEmit`，在有依赖的环境执行）；
   - 模拟 esp32c3（`wscat` / Node 脚本）跑通 `hello → job → 二进制帧 → ack(refreshed)`；
   - 管理页在 Chrome/Edge（桌面）或 Bluefy（iOS）验证 Web Bluetooth；Safari 需提示。
-- `wrangler.jsonc` 为唯一绑定配置来源；改绑定后同步检查 `run_worker_first`、DO migration、Cron。
+- `wrangler.toml` 为唯一绑定配置来源；改绑定后同步检查 `run_worker_first`、DO migration、Cron。
 - secret 清单：`CAIYUN_TOKEN`、`GATEWAY_WS_TOKEN`（仅通过 GitHub Actions / `wrangler secret put` 注入，不写入仓库）。
 
 ### 6.1 GitHub Actions 部署（`.github/workflows/worker-deploy.yml`）
 
 - **触发**：**仅手动**（`workflow_dispatch`），在 GitHub Actions 页面运行 `Deploy Worker`；无 push / PR 自动触发。
 - **`test` job**：Node 22，零依赖执行 `npm test`（40/40）与 `node --check public/app.js`（无需 `npm install`）。
-- **`deploy` job**：测试通过后先由 preflight 校验 4 个 repository secrets 与 `wrangler.jsonc` 中 D1 `database_id` 非占位 → `cloudflare/wrangler-action@v4`（Wrangler 4）执行 `wrangler deploy`，并通过 `secrets` 输入同步 `CAIYUN_TOKEN`、`GATEWAY_WS_TOKEN`。
+- **`deploy` job**：测试通过后先由 preflight 校验 4 个 repository secrets → `cloudflare/wrangler-action@v4`（Wrangler 4）执行 `wrangler deploy`（D1 按 `database_name` 自动创建/查找，无需 `database_id`），并通过 `secrets` 输入同步 `CAIYUN_TOKEN`、`GATEWAY_WS_TOKEN`。
 - **必配 GitHub repository secrets**：`CLOUDFLARE_API_TOKEN`（Workers Scripts 编辑权限；建 D1 还需 D1 编辑权限）、`CLOUDFLARE_ACCOUNT_ID`、`CAIYUN_TOKEN`、`GATEWAY_WS_TOKEN`。
-- **首次部署前一次性操作**：`wrangler d1 create epd-dashboard` → 将真实 `database_id` 填入 `wrangler.jsonc`（替换 `REPLACE_WITH_D1_DATABASE_ID`）→ `wrangler d1 execute epd-dashboard --remote --file=schema.sql`。
+- **首次部署前一次性操作**：直接部署即可（`wrangler.toml` 不写 `database_id`，Wrangler 会按 `database_name = "epd-dashboard-db"` 查找，缺失则自动创建并绑定）→ 首次部署成功后执行 `wrangler d1 execute epd-dashboard-db --remote --file=schema.sql` 建表。
 - 根 `.gitignore` 的 `render/` 已改为 `/render/`：否则会误忽略 `worker/src/render/` 与 `worker/public/js/render/`，GitHub checkout 后会缺文件导致部署失败。
 
 ---

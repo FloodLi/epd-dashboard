@@ -178,7 +178,7 @@ GET https://api.caiyunapp.com/v2.6/{token}/{经度},{纬度}/weather
 
 ```
 worker/
-├── wrangler.jsonc
+├── wrangler.toml
 ├── package.json
 ├── tsconfig.json
 ├── schema.sql                       # D1 建表
@@ -533,37 +533,38 @@ interface WeatherVM {
 
 ## 6. Worker 服务端
 
-### 6.1 `wrangler.jsonc`
+### 6.1 `wrangler.toml`
 
-```jsonc
-{
-  "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "epd-dashboard",
-  "main": "src/index.ts",
-  "compatibility_date": "2026-12-01",
-  "compatibility_flags": ["nodejs_compat"],
+```toml
+#:schema node_modules/wrangler/config-schema.json
+name = "epd-dashboard"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
 
-  "assets": {
-    "directory": "./public",
-    "binding": "ASSETS",
-    "run_worker_first": ["/device/ws", "/api/*"]
-  },
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = ["/device/ws", "/api/*"]
 
-  "durable_objects": {
-    "bindings": [{ "name": "GATEWAY", "class_name": "Gateway" }]
-  },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Gateway"] }],
+[[durable_objects.bindings]]
+name = "GATEWAY"
+class_name = "Gateway"
 
-  "d1_databases": [
-    { "binding": "DB", "database_name": "epd-dashboard", "database_id": "<wrangler d1 create 后填>" }
-  ],
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Gateway"]
 
-  "triggers": {
-    "crons": ["5 * * * *", "0 3 * * *"]
-  },
+# 不填 database_id：wrangler deploy 时按 database_name 查找，不存在则自动创建并绑定
+[[d1_databases]]
+binding = "DB"
+database_name = "epd-dashboard-db"
 
-  "observability": { "enabled": true }
-}
+[triggers]
+crons = ["5 * * * *", "0 3 * * *"]
+
+[observability]
+enabled = true
 ```
 
 - `5 * * * *`：每小时第 5 分钟刷新天气
@@ -885,7 +886,7 @@ async alarm()    { /* 检查超时 → 重试或失败 → dispatch() */ }
 
 ### Phase 0 — 工程骨架与渲染原语
 
-- [x] **W0-1** 建 `worker/` 骨架：`package.json`（仅 `devDependencies`：`wrangler`、`typescript`、`@cloudflare/workers-types`）、`tsconfig.json`、`wrangler.jsonc`
+- [x] **W0-1** 建 `worker/` 骨架：`package.json`（仅 `devDependencies`：`wrangler`、`typescript`、`@cloudflare/workers-types`）、`tsconfig.json`、`wrangler.toml`
 - [x] **W0-2** `src/render/canvas.ts`：`Bitmap` 类（fill / set / line / rect / fillRect / hline / vline / dashedHLine / drawBitmap / toPlanes）
 - [x] **W0-3** `src/render/glyphs.ts` 的**占位版**：手写 ASCII 5×7 点阵（数字 + 大小写字母 + 常用标点）先跑通管线
   （实际落在 `src/render/ascii5x7.ts`；`glyphs.ts` 保持生成产物目标文件，缺字时回退 `ascii5x7.ts`）
@@ -979,7 +980,7 @@ async alarm()    { /* 检查超时 → 重试或失败 → dispatch() */ }
 | **iOS Safari 无 Web Bluetooth** | 手机端不可用 | 提示用 Bluefy；或走 esp32c3 路径 |
 | **RLE 三端不一致** | 花屏 | `worker/src/ble/rle.ts` ↔ `html/js/rle.js` ↔ 固件 `rle_decompress_from` 加逐字节等价测试 |
 | **PNG 预览需压缩** | Worker 无 zlib | 用 `CompressionStream('deflate')`（Workers 原生支持） |
-| **`run_worker_first` 漏配** | `/device/ws` 404 | `wrangler.jsonc` 里显式列出；`wrangler dev` 验证 |
+| **`run_worker_first` 漏配** | `/device/ws` 404 | `wrangler.toml` 里显式列出；`wrangler dev` 验证 |
 
 ### 平台限额速查
 
@@ -1017,7 +1018,7 @@ async alarm()    { /* 检查超时 → 重试或失败 → dispatch() */ }
 | 路径 | 作用 | 阶段 |
 |---|---|---|
 | `.github/workflows/worker-deploy.yml` | GitHub Actions：仅手动 `workflow_dispatch`，测试通过后经 `wrangler-action` 部署并同步 secrets | 部署 |
-| `worker/wrangler.jsonc` | 绑定：D1 / DO / assets / cron | W0-1 |
+| `worker/wrangler.toml` | 绑定：D1 / DO / assets / cron | W0-1 |
 | `worker/src/index.ts` | `fetch` 分流 + `scheduled` + 导出 `Gateway` | W2-2 / W2-6 |
 | `worker/src/env.ts` | 绑定类型（`DB` / `GATEWAY` / `ASSETS` / secret） | W2 |
 | `worker/src/api/http.ts` | JSON 响应 / 请求体工具 | W2-2 |

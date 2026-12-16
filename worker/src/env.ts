@@ -1,4 +1,4 @@
-// Worker 环境绑定类型（wrangler.jsonc 为唯一绑定配置来源）。
+// Worker 环境绑定类型（wrangler.toml 为唯一绑定配置来源）。
 
 export interface Env {
   DB: D1Database;
