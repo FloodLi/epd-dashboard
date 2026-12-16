@@ -61,12 +61,20 @@ jobs:
           packageManager: npm
           wranglerVersion: '4'
           command: deploy
-          secrets: |
-            CAIYUN_TOKEN
-            GATEWAY_WS_TOKEN
+
+      # wrangler-action 的 secrets 输入会在 deploy 之前执行；首次部署时 Worker
+      # 尚不存在，secrets-bulk 会返回 403 "No access to the specified resource"。
+      # 因此改为部署成功后单独同步 secrets。
+      - name: Sync Worker secrets
+        working-directory: worker
         env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CAIYUN_TOKEN: ${{ secrets.CAIYUN_TOKEN }}
           GATEWAY_WS_TOKEN: ${{ secrets.GATEWAY_WS_TOKEN }}
+        run: |
+          node -e 'process.stdout.write(JSON.stringify({CAIYUN_TOKEN: process.env.CAIYUN_TOKEN, GATEWAY_WS_TOKEN: process.env.GATEWAY_WS_TOKEN}))' \
+            | npx --yes wrangler@4 secret bulk
 
       - name: Write summary
         if: success()
