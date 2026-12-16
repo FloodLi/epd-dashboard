@@ -51,53 +51,63 @@ jobs:
           done
           exit "$missing"
 
-      # 首次部署时 Worker 还不存在，而 `wrangler deploy` 在有任何绑定时会先读
-      # /workers/scripts/<name>/secrets 做冲突检查；Cloudflare 对不存在的 script
-      # 返回 403 "No access to the specified resource"（不是 Wrangler 认的 10007），
-      # deploy 会直接中断。所以先用一个无绑定的占位脚本把 Worker 建出来。
-      - name: Ensure Worker exists
-        working-directory: worker
+      # 部署前先确认 token 真的能用：缺权限时 wrangler 只报一句
+      # "No access to the specified resource"，看不出是哪项权限，这里逐项探测。
+      - name: Verify Cloudflare API token
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          set -euo pipefail
-          api="https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}"
+          set -uo pipefail
+          api="https://api.cloudflare.com/client/v4"
+          acct="${CLOUDFLARE_ACCOUNT_ID}"
+          fail=0
 
-          resp=$(curl -sS -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
-            "${api}/workers/services/epd-dashboard")
+          # 探测一个 GET 接口；tolerate_missing=1 时把「Worker 不存在」(10007/10090) 视为通过
+          probe() {
+            local label="$1" path="$2" tolerate_missing="${3:-0}"
+            local resp success code msg
+            if ! resp=$(curl -sS --max-time 30 -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" "${api}${path}"); then
+              echo "::error::${label}：请求失败（网络或 URL 问题）"
+              fail=1
+              return
+            fi
+            success=$(printf '%s' "$resp" | jq -r '.success // false')
+            if [ "$success" = "true" ]; then
+              echo "✅ ${label}"
+              return
+            fi
+            code=$(printf '%s' "$resp" | jq -r '.errors[0].code // "-"')
+            msg=$(printf '%s' "$resp" | jq -r '.errors[0].message // "unknown"')
+            if [ "$tolerate_missing" = "1" ] && { [ "$code" = "10007" ] || [ "$code" = "10090" ]; }; then
+              echo "✅ ${label}（Worker 尚未创建，属正常）"
+              return
+            fi
+            echo "::error::${label} 失败：code=${code} message=${msg}"
+            fail=1
+          }
 
-          if [ "$(printf '%s' "$resp" | jq -r '.success')" = "true" ]; then
-            # script 为非 null 说明已经部署过，直接进入正常 deploy
-            if [ -n "$(printf '%s' "$resp" | jq -r '.result.default_environment.script // empty')" ]; then
-              echo "Worker epd-dashboard 已存在，跳过占位创建"
-              exit 0
-            fi
-          else
-            # 只有「确实不存在」才继续；其余（权限、账户不匹配等）直接报错，避免掩盖真实原因
-            err_code=$(printf '%s' "$resp" | jq -r '.errors[0].code // 0')
-            if [ "$err_code" != "10007" ] && [ "$err_code" != "10090" ]; then
-              echo "::error::读取 Worker 元数据失败（code=${err_code}）：$(printf '%s' "$resp" | jq -r '.errors[0].message // "unknown"')"
-              echo "::error::请确认 CLOUDFLARE_API_TOKEN 具备 Account → Workers Scripts → Edit，且 CLOUDFLARE_ACCOUNT_ID 与该 token 属于同一账户"
-              exit 1
-            fi
+          probe "Token 有效性"            "/user/tokens/verify"
+          probe "账户可访问"              "/accounts/${acct}"
+          probe "Workers Scripts 权限"    "/accounts/${acct}/workers/scripts?per_page=1"
+          probe "Deployments 读权限"      "/accounts/${acct}/workers/scripts/epd-dashboard/deployments" 1
+          probe "D1 权限"                 "/accounts/${acct}/d1/database?per_page=1"
+
+          if [ "$fail" != "0" ]; then
+            cat <<'HELP'
+
+          ::error::Cloudflare API token 权限不足，部署无法继续。请检查：
+            1. CLOUDFLARE_API_TOKEN 是否属于 CLOUDFLARE_ACCOUNT_ID 指向的同一个账户；
+            2. Token 至少需要以下账户级权限：
+               - Workers Scripts → Edit
+               - D1 → Edit（wrangler.toml 未指定 database_id，需要自动创建并绑定）
+            3. Token 的 Account Resources 必须显式包含该账户（不能留空）。
+            建议直接用控制台模板 "Edit Cloudflare Workers" 新建一个 token 再试。
+          HELP
+            exit 1
           fi
 
-          # Worker 不存在：先上传一个无绑定占位脚本把脚本建出来，
-          # 之后的 deploy 才能通过 pre-upload 的远端 secrets 检查。
-          tmp=$(mktemp -d)
-          printf '%s\n' \
-            'name = "epd-dashboard"' \
-            'main = "placeholder.js"' \
-            'compatibility_date = "2026-12-01"' \
-            > "$tmp/placeholder.toml"
-          printf '%s\n' \
-            'export default { async fetch() { return new Response("placeholder", { status: 503 }); } };' \
-            > "$tmp/placeholder.js"
-
-          echo "创建占位 Worker epd-dashboard（随后的 deploy 会覆盖为真实脚本）"
-          cd "$tmp"
-          npx --yes wrangler@4 deploy --config "$tmp/placeholder.toml"
+          echo "Token 能力检查通过"
 
       - name: Deploy with Wrangler
         id: deploy
