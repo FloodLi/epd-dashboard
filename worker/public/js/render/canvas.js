@@ -39,7 +39,7 @@ export const RED = 2;
                                       
                                                  
                  
-                                                       
+                                                             
                  
  
 
@@ -374,7 +374,7 @@ export class Bitmap {
     if (opt.align === 'center') cursor = x - Math.round(totalWidth / 2);
     else if (opt.align === 'right') cursor = x - totalWidth;
 
-    const bold = !!opt.bold && scale <= 1;
+    const bold = !!opt.bold;
     for (const p of parts) {
       if (p.kind === 'glyph' || p.kind === 'fallback') {
         this.paintGlyph(p.data , p.gw , p.gh , p.rowBytes , cursor, y + p.topOffset, scale, opt.ink, bold);
@@ -400,6 +400,9 @@ export class Bitmap {
   )       {
     const dstW = Math.max(1, Math.round(gw * scale));
     const dstH = Math.max(1, Math.round(gh * scale));
+    // 伪粗体：横向 +1px（竖画增厚），纵向 +scale px（1× 横画 1→2px；2× 横画 4→6px），避免细笔画发灰。
+    const boldX = bold ? 1 : 0;
+    const boldY = bold ? Math.max(1, Math.round(scale)) : 0;
     for (let oy = 0; oy < dstH; oy++) {
       // 缩小采样时按源像素覆盖区间取 OR，避免 16→14 / 16→12 把 1px 细线整行丢掉
       const sy0 = Math.floor((oy * gh) / dstH);
@@ -419,9 +422,11 @@ export class Bitmap {
           }
         }
         if (on) {
-          this.set(left + ox, top + oy, ink);
-          // 伪粗体：横向多铺 1px（仅 1 倍字号，增加竖向笔画厚度，提升三色墨水屏对比度）
-          if (bold) this.set(left + ox + 1, top + oy, ink);
+          for (let by = 0; by <= boldY; by++) {
+            for (let bx = 0; bx <= boldX; bx++) {
+              this.set(left + ox + bx, top + oy + by, ink);
+            }
+          }
         }
       }
     }

@@ -125,7 +125,7 @@ red   = Uint8Array(height * byteWidth)           // 38,880 B
   `weather` 由彩云数据渲染；其余模板当前由同构纯计算的示例 VM（`src/render/templates/samples.ts`，基于 `now` 生成农历/节气/周数与示例文案）渲染，
   `renderTemplate({ template, weather, now, data })` 支持显式传入 `data` 覆盖。所有模板右上角电量区（`x>=576, y<44`）必须留白。
 - 新增模板文案汉字需追加到 `scripts/charset-weather.txt` 并重跑 `npm run glyphs`（`src/render/glyphs.ts` 为生成产物，不手改；脚本用 12pt 字库生成 CN16/NUM16，并用 `--small=9pt.bdf` 生成原生 12×14 小字表 CN12/NUM12）；`test/phase5.test.mjs` 会捕获缺字告警。
-- 模板字号/笔画规范（清晰度与对比度）：正文用原生 `cn16`(16px) 或原生 `cn12`(12px) 点阵，`scale` 只用正整数（2×/3×/4×…），不再用 0.625/0.75/0.875/1.125/1.75 等小数缩放；标题与红底标签用 `bold: true`（横向 +1px 伪粗体），顶栏与日期卡主分隔线用 2px，复选框 2px 边框；小字说明/日期/周数/时间等用 `cn12`。新增文本若使用到未入表字符必须补字符集并重生成字形表。
+- 模板字号/笔画规范（清晰度与对比度）：正文用原生 `cn16`(16px) 或原生 `cn12`(12px) 点阵，`scale` 只用正整数（2×/3×/4×…），不再用 0.625/0.75/0.875/1.125/1.75 等小数缩放；标题与红底标签用 `bold: true`（伪粗体：横向 +1px、纵向 +scale px，1×/2×/3× 均生效；2× 标题横画 2→4px、竖画 4→5px），顶栏与日期卡主分隔线用 2px，复选框 2px 边框；小字说明/日期/周数/时间等用 `cn12`；月历星期条为白底黑/红字 + 2px 底边线 + 加粗星期字（不再大面积铺黑底）。新增文本若使用到未入表字符必须补字符集并重生成字形表。
 - Web Bluetooth 直推：`src/ble/session.ts` 的 `EpdBleSession` 每次 `pushImage()` 依次发 `INIT（硬件复位驱动）→ CLEAR(refresh=0，清显存不刷屏) → WRITE_IMAGE(黑面, 'bw') → WRITE_IMAGE(红面, 'red') → REFRESH`；流控默认逐块 `writeValueWithResponse`（`EPD_INTERLEAVED_COUNT=0`），避免 50 块无响应连发在固件写事件队列溢出时丢块导致花屏/旧帧残留；`REFRESH` 后无 BUSY 回执通道，页面只提示等待约 2~3 s。
 
 ---

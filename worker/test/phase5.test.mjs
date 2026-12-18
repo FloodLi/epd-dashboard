@@ -204,6 +204,10 @@ test('月历：2026-10 网格定位正确，今天（9 日）红底圆，周末/
   const cellY = 88 + 1 * rowH;
   const redPixels = countInk(bmp, cellX, cellY, 88, rowH, RED);
   assert.ok(redPixels > 800, `今天红圆应有足够红像素，实际 ${redPixels}`);
+  // 星期条为浅底：白底黑字（工作日）/红字（周末），2px 底边线；不再大面积铺黑
+  assert.ok(countInk(bmp, 12, 48, 623, 32, WHITE) > 14000, '星期条应为浅底');
+  assert.ok(countInk(bmp, 12, 48, 623, 32, BLACK) > 800, '工作日星期字应为黑字');
+  assert.ok(countInk(bmp, 12, 48, 623, 32, RED) > 300, '周末星期字/底线应为红色');
   assert.ok(countInk(bmp, 12 + 4 * 89, 88, 88, rowH) > 20, '1 日单元格应有内容');
   assert.ok(countInk(bmp, 12 + 6 * 89, 88, 88, rowH) > 20, '10 日（班）应有内容');
 
@@ -483,6 +487,17 @@ test('字号与笔画：cn12 提供原生小字宽，bold 增厚笔画且不改�
   assert.equal(plainW, boldW, 'bold 不应改变排版宽度');
   assert.ok(plainW > 0, 'cn16 文本宽度应大于 0');
   assert.ok(countInk(bold, 0, 0, 64, 24, BLACK) > countInk(plain, 0, 0, 64, 24, BLACK), 'bold 应增加墨水覆盖');
+
+  // 2× 标题同样启用伪粗体：不改变排版宽度，墨量明显增加（横画 2px→4px、竖画 4px→5px）
+  const plain2 = new Bitmap(48, 40);
+  const bold2 = new Bitmap(48, 40);
+  const plain2W = plain2.text('年', 2, 2, { font: 'cn16', ink: BLACK, scale: 2 });
+  const bold2W = bold2.text('年', 2, 2, { font: 'cn16', ink: BLACK, scale: 2, bold: true });
+  assert.equal(plain2W, bold2W, '2× bold 不应改变排版宽度');
+  assert.ok(
+    countInk(bold2, 0, 0, 48, 40, BLACK) > countInk(plain2, 0, 0, 48, 40, BLACK) * 1.3,
+    '2× bold 应明显增加墨量',
+  );
 
   // 小字直接用 cn12 原生绘制，不依赖小数缩放
   const bmp = new Bitmap(120, 24);

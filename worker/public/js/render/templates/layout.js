@@ -96,7 +96,7 @@ export function drawRichText(
   runs                    ,
   x        ,
   y        ,
-  opt                                                                         = {},
+  opt                                                                                         = {},
 )         {
   const scale = opt.scale ?? 1;
   const font = opt.font ?? 'cn16';
@@ -116,7 +116,7 @@ export function drawRichText(
   else if (opt.align === 'right') cursor = x - total;
   for (let i = 0; i < valid.length; i++) {
     const run = valid[i] ;
-    const w = bmp.text(run.text, cursor, y, { font, ink: run.ink ?? BLACK, scale });
+    const w = bmp.text(run.text, cursor, y, { font, ink: run.ink ?? BLACK, scale, bold: opt.bold });
     cursor += w;
     if (i < valid.length - 1) {
       const chars = Array.from(run.text);

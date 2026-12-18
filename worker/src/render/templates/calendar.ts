@@ -98,7 +98,7 @@ export function renderCalendar(vm: CalendarVM, _opt: CalendarRenderOptions = {})
     ],
     14,
     4,
-    { scale: 2 },
+    { scale: 2, bold: true },
   );
 
   const titleText = `${year}年${month}月`;
@@ -125,17 +125,21 @@ export function renderCalendar(vm: CalendarVM, _opt: CalendarRenderOptions = {})
     { font: 'cn12', scale: 1 },
   );
 
-  // ── 星期条（y 48..80）─────────────────────────────────────────────
+  // ── 星期条（y 48..80）：浅底黑/红字 + 2px 底边线，避免细白线压在黑底上发虚 ──────────
   for (let i = 0; i < 7; i++) {
     const x = MARGIN_X + i * DAY_CELL_W;
     const weekend = i === 0 || i === 6;
-    bmp.fillRect(x, WEEKDAY_Y, DAY_CELL_W - 1, WEEKDAY_H, weekend ? RED : BLACK);
-    bmp.text(WEEK_CHARS[i]!, x + Math.round((DAY_CELL_W - 1) / 2), WEEKDAY_Y + 8, {
+    const barInk = weekend ? RED : BLACK;
+    bmp.text(WEEK_CHARS[i]!, x + Math.round((DAY_CELL_W - 1) / 2), WEEKDAY_Y + 7, {
       font: 'cn16',
-      ink: WHITE,
+      ink: barInk,
       align: 'center',
       scale: 1,
+      bold: true,
     });
+    const lineY = WEEKDAY_Y + WEEKDAY_H - 2;
+    bmp.hline(x, x + DAY_CELL_W - 2, lineY, barInk);
+    bmp.hline(x, x + DAY_CELL_W - 2, lineY + 1, barInk);
   }
 
   // ── 月网格 ────────────────────────────────────────────────────────
