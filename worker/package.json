@@ -8,7 +8,7 @@
     "test": "node --test test/*.test.mjs",
     "preview": "node scripts/build-preview.mjs",
     "build:public": "node scripts/build-public.mjs",
-    "glyphs": "node scripts/gen-glyphs.mjs ../EPD-nRF5-selfuse/tools/fonts/wenquanyi_12ptb.bdf scripts/charset-weather.txt src/render/glyphs.ts",
+    "glyphs": "node scripts/gen-glyphs.mjs ../EPD-nRF5-selfuse/tools/fonts/wenquanyi_12ptb.bdf scripts/charset-weather.txt src/render/glyphs.ts --small=../EPD-nRF5-selfuse/tools/fonts/wenquanyi_9ptb.bdf",
     "dev": "wrangler dev",
     "deploy": "wrangler deploy"
   },

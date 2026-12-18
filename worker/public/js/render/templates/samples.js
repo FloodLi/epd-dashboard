@@ -142,7 +142,7 @@ export function createSampleAgenda(now       = new Date())           {
 
 export function createSampleTimetable(now       = new Date())              {
   const p = localParts(now);
-  const todayIndex = p.weekday >= 1 && p.weekday <= 5 ? p.weekday - 1 : 0;
+  const todayIndex = p.weekday >= 1 && p.weekday <= 5 ? p.weekday - 1 : -1;
   const restRow = ()            => [true, true, true, false, false];
   const subjects = (thu        , fri        )                    => [null, null, null, thu, fri];
 

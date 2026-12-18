@@ -41,12 +41,11 @@ export function renderTodo(vm        , opt                    = {})         {
   }
 
   // ── 顶栏 ──────────────────────────────────────────────────────────
-  bmp.text('待办', MARGIN_X, 10, { font: 'cn16', ink: BLACK, scale: 1.125 });
-  bmp.text(`完成 ${done}/${total}`, 68, 14, { font: 'cn16', ink: BLACK, scale: 0.75 });
+  bmp.text('待办', MARGIN_X, 10, { font: 'cn16', ink: BLACK, scale: 1, bold: true });
+  bmp.text(`完成 ${done}/${total}`, 60, 12, { font: 'cn12', ink: BLACK, scale: 1 });
   drawHeader(bmp, {
     left: '',
     right: `${p.month}月${p.day}日 ${weekdayShort(p.weekday)}`,
-    rightScale: 0.875,
     leftX: MARGIN_X,
     topY: 10,
   });
@@ -65,28 +64,28 @@ export function renderTodo(vm        , opt                    = {})         {
   outer: for (const group of groups) {
     if (y + 70 > CONTENT_BOTTOM) break;
     const tagText = group.name ?? '';
-    const tagW = drawTag(bmp, tagText, MARGIN_X, y, { scale: 1, padX: 6, padY: 3 });
+    const tagW = drawTag(bmp, tagText, MARGIN_X, y, { scale: 1, padX: 6, padY: 3, bold: true });
     const items = group.items ?? [];
     const groupDone = items.filter((i) => i.done).length;
     const progress = `${groupDone}/${items.length}`;
     const progressX = MARGIN_X + tagW + 12;
-    const progressW = bmp.text(progress, progressX, y + 4, {
-      font: 'cn16',
+    const progressW = bmp.text(progress, progressX, y + 5, {
+      font: 'cn12',
       ink: BLACK,
-      scale: 0.875,
+      scale: 1,
     });
     const lineX = Math.min(RIGHT_EDGE - 20, progressX + progressW + 10);
     if (lineX < RIGHT_EDGE) {
-      bmp.dashedHLine(lineX, RIGHT_EDGE, y + 12, BLACK, 2, 3);
+      bmp.dashedHLine(lineX, RIGHT_EDGE, y + 11, BLACK, 2, 2);
     }
     y += 28;
 
     for (const item of items) {
       if (y + 24 > CONTENT_BOTTOM) break outer;
-      drawCheckbox(bmp, MARGIN_X + 4, y + 4, !!item.done, 14, BLACK);
+      drawCheckbox(bmp, MARGIN_X + 4, y + 1, !!item.done, 16, BLACK);
       const textX = MARGIN_X + 30;
       const text = item.text ?? '';
-      const textW = bmp.text(text, textX, y, { font: 'cn16', ink: BLACK, scale: 0.875 });
+      const textW = bmp.text(text, textX, y, { font: 'cn16', ink: BLACK, scale: 1 });
       if (item.done) {
         // 删除线贯穿整行文字
         bmp.hline(textX - 2, Math.min(RIGHT_EDGE, textX + textW + 2), y + 9, BLACK);

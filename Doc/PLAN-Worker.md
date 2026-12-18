@@ -305,6 +305,8 @@ interface TextOpt { font: FontId; ink: Ink; align?: 'left' | 'center' | 'right';
 **大号「20」与「°C」**：`cn16`/`num16` 的 `scale: 4`（64px）或 `scale: 3`（48px）最近邻放大，**第一版不另做字形**。
 若观感不可接受，再单独手绘 40×64 数字点阵（10 个数字 ≈ 3.2 KB）。
 
+**模板字号/笔画约定（2026-12-19 优化）**：正文优先原生 16px（`cn16`/`num16`）或原生 12px（`cn12`/`num12`，来自 `wenquanyi_9ptb.bdf` 的 12×14/8×14 点阵），大号数字与标题只用整数倍 `scale`（2×/3×/4×…）；标题/标签可设 `bold: true`（横向 +1px 伪粗体），避免原先 0.625/0.75/0.875/1.125/1.75 等小数缩放造成的笔画粗细不均与细节丢失。
+
 **离线脚本 `scripts/gen-glyphs.mjs` 的契约**：
 
 ```
@@ -312,6 +314,9 @@ interface TextOpt { font: FontId; ink: Ink; align?: 'left' | 'center' | 'right';
 输出：export const CN16: Record<number, Uint8Array>;   // key = codePoint，value = 16 行 × 2 字节
       export const CN16_ASCENT = 13;
       export const CN16_HEIGHT = 16;
+      // 传 --small=wenquanyi_9ptb.bdf 时追加原生 12px 小字表：
+      export const CN12: Record<number, Uint8Array>;   // 12×14（每行 2 字节）
+      export const NUM12: Record<number, Uint8Array>;  // ASCII 8×14（每行 1 字节）
 ```
 
 - BDF 是**纯文本**格式，用 `node:fs` 逐行解析，**零依赖**
@@ -961,7 +966,7 @@ async alarm()    { /* 检查超时 → 重试或失败 → dispatch() */ }
 - [x] **W5-3** 文档：`worker/README.md`（部署步骤 / secret 设置 / D1 初始化）
 - [x] **W5-4** 成本核对（见 §11 风险表的平台限额）
 
-> 当前状态：W5-1~W5-4 完成（2026-12-17，`npm test` 58/58 通过）。新增 `src/render/templates/{layout,lunar,samples,types,calendar,dashboard,todo,agenda,timetable,datecard,poetry}.ts`（648×480 三色，右上角电量区留白；农历/节气/节日/周数纯计算与固件表对齐）、`src/alert.ts`（任务最终失败时可选 Webhook 告警）、`test/phase5.test.mjs`、`worker/README.md`；`build-public.mjs` 纳入新同构模块并重生成 `public/js/`；`charset-weather.txt` 扩展并重生成 `glyphs.ts`（CN16 711 字）；`/api/preview` 与管理页模板下拉支持全部 8 个模板。其余模板当前使用 `samples.ts` 示例 VM（按 `now` 计算），真实数据源后续接入 `Gateway.renderJob`；`tsc --noEmit`、云端部署与真机视觉效果待环境验证。
+> 当前状态：W5-1~W5-4 完成（2026-12-17，`npm test` 58/58 通过；2026-12-19 模板字号优化后 61/61）。新增 `src/render/templates/{layout,lunar,samples,types,calendar,dashboard,todo,agenda,timetable,datecard,poetry}.ts`（648×480 三色，右上角电量区留白；农历/节气/节日/周数纯计算与固件表对齐）、`src/alert.ts`（任务最终失败时可选 Webhook 告警）、`test/phase5.test.mjs`、`worker/README.md`；`build-public.mjs` 纳入新同构模块并重生成 `public/js/`；`charset-weather.txt` 扩展并重生成 `glyphs.ts`（CN16 711 字 + 原生 CN12/NUM12 小字）；`/api/preview` 与管理页模板下拉支持全部 8 个模板。其余模板当前使用 `samples.ts` 示例 VM（按 `now` 计算），真实数据源后续接入 `Gateway.renderJob`；`tsc --noEmit`、云端部署与真机视觉效果待环境验证。
 
 ---
 
@@ -970,7 +975,7 @@ async alarm()    { /* 检查超时 → 重试或失败 → dispatch() */ }
 | 风险 | 影响 | 应对 |
 |---|---|---|
 | **CPU 时间超 Free 额度**（10 ms/次） | 648×480 渲染 + 编码可能 10~40 ms | **上 Workers Paid（$5/月，30 s CPU）**；必要时用 Cache API 缓存渲染结果（W5-4 核对结论同此） |
-| **Bundle 体积** | 中文字形表 + 图标撑大 | 子集化（只用到的字）；当前 8 模板 + 709 字形生成 JS 约 0.4 MB，Free 3 MiB / Paid 10 MiB 都够 |
+| **Bundle 体积** | 中文字形表 + 图标撑大 | 子集化（只用到的字）；当前 8 模板 + CN16/CN12 各 711 字生成 JS 约 0.75 MB，Free 3 MiB / Paid 10 MiB 都够 |
 | **中文缺字** | 城市名显示 □ | 预置 300+ 城市名 + 缺字兜底 + 管理页输入校验 |
 | **彩云 `probability` 字段缺失** | 降水概率显示不了 | §4.4 四级降级链；最终隐藏该行 |
 | **彩云 token 泄漏** | 被盗刷 | 只放 `wrangler secret`，**绝不进前端 / 不入库** |
@@ -1038,7 +1043,7 @@ async alarm()    { /* 检查超时 → 重试或失败 → dispatch() */ }
 | `worker/schema.sql` | D1 建表（devices + 索引） | W2-1 |
 | `worker/test/phase2.test.mjs` | Phase 2 单测 + Node 模拟 esp32c3 全流程 | W2-8 |
 | `worker/src/render/canvas.ts` | `Bitmap` 位图原语 | W0-2 |
-| `worker/src/render/glyphs.ts` | **生成产物**：CN16 中文 + NUM16 数字/ASCII 点阵表（已用 WQY 12ptb 生成） | W0-4 / W1-4 |
+| `worker/src/render/glyphs.ts` | **生成产物**：CN16/NUM16（12pt）+ 原生 CN12/NUM12（9pt）点阵表 | W0-4 / W1-4 / W5 |
 | `worker/src/render/ascii5x7.ts` | 手写 ASCII 5×7 点阵（缺字兜底 / num8） | W0-3 |
 | `worker/test/phase0.test.mjs` | Phase 0 单测（位平面比对 + 字形生成器） | W0-5 |
 | `worker/src/render/icons.ts` | 天气 / 箭头图标（`battery` 保留备用） | W1-2 |
@@ -1055,7 +1060,7 @@ async alarm()    { /* 检查超时 → 重试或失败 → dispatch() */ }
 | `worker/public/app.js` | 管理页逻辑 + Web Bluetooth 直推（模板下拉 8 项） | W3-2 / W3-4 / W5-1 |
 | `worker/public/style.css` | 管理页样式 | W3-1 |
 | `worker/public/js/**` | **生成产物**：`scripts/build-public.mjs` 由同构 TS 生成的浏览器 ESM | W3 |
-| `worker/scripts/gen-glyphs.mjs` | 离线字形表生成（CN16 + NUM16） | W0-4 / W1-4 |
+| `worker/scripts/gen-glyphs.mjs` | 离线字形表生成（CN16/NUM16 + `--small` CN12/NUM12） | W0-4 / W1-4 / W5 |
 | `worker/scripts/build-preview.mjs` | 生成双击可看的 `public/preview.html`（3 场景假数据） | W1-5 |
 | `worker/scripts/build-public.mjs` | 生成 `public/js/` 浏览器同构模块（零依赖 `stripTypeScriptTypes`） | W3 |
 | `worker/test/phase1.test.mjs` | 彩云归一化/降级/重试 + 天气版式/图标/字形覆盖 | W1 |
@@ -1067,7 +1072,7 @@ async alarm()    { /* 检查超时 → 重试或失败 → dispatch() */ }
 | `worker/src/render/templates/samples.ts` | 其余模板示例 VM（纯计算，无外部数据源时使用） | W5-1 |
 | `worker/src/render/templates/{calendar,dashboard,todo,agenda,timetable,datecard,poetry}.ts` | 7 个模板版式（648×480 三色，电量区留白） | W5-1 |
 | `worker/src/alert.ts` | 可选失败告警（`ALERT_WEBHOOK_URL`，job 最终失败时 POST） | W5-2 |
-| `worker/test/phase5.test.mjs` | Phase 5 单测（农历/节气/节日/7 模板版式/电量区/无缺字/预览/告警） | W5-1 / W5-2 |
+| `worker/test/phase5.test.mjs` | Phase 5 单测（农历/节气/节日/7 模板版式/电量区/无缺字/预览/告警/原生 12px 字形与粗体） | W5-1 / W5-2 |
 | `worker/README.md` | 部署步骤 / secret / D1 初始化 / 模板 / 监控 / 成本核对 | W5-3 / W5-4 |
 
 **只读参考**（不改）：

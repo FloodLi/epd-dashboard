@@ -87,10 +87,6 @@ function pad2(n: number): string {
   return n < 10 ? `0${n}` : String(n);
 }
 
-function fontSize(px: number): number {
-  return px / 16; // glyphs.ts 的基础字高为 16px
-}
-
 /** X 轴刻度/标签：现在 + 之后每 4 小时的整点下标（共 6 个）。 */
 function xLabelIndices(n: number): number[] {
   if (n <= 0) return [];
@@ -141,20 +137,21 @@ export function renderWeather(vm: WeatherVM, opt: WeatherRenderOptions = {}): Bi
   const cityW = bmp.text(city, 18, 10, {
     font: 'cn16',
     ink: BLACK,
-    scale: fontSize(20),
+    scale: 1,
+    bold: true,
   });
 
   const updatedX = Math.max(96, 19 + cityW + 10);
-  bmp.text(`更新于 ${pad2(nowParts.hour)}:${pad2(nowParts.minute)}`, Math.min(updatedX, 380), 14, {
-    font: 'cn16',
+  bmp.text(`更新于 ${pad2(nowParts.hour)}:${pad2(nowParts.minute)}`, Math.min(updatedX, 380), 12, {
+    font: 'cn12',
     ink: BLACK,
-    scale: fontSize(12),
+    scale: 1,
   });
 
   bmp.text(`${nowParts.month}月${nowParts.day}日`, 430, 10, {
     font: 'cn16',
     ink: BLACK,
-    scale: fontSize(16),
+    scale: 1,
   });
 
   const weekdayText = `星期${WEEK_BY_INDEX[nowParts.weekday]}`;
@@ -162,7 +159,7 @@ export function renderWeather(vm: WeatherVM, opt: WeatherRenderOptions = {}): Bi
   bmp.text(weekdayText, weekdayX, 10, {
     font: 'cn16',
     ink: BLACK,
-    scale: fontSize(16),
+    scale: 1,
   });
 
   // ── 主体：左大温度 + 右 3 天预报（y 56..250） ───────────────────────
@@ -175,43 +172,43 @@ export function renderWeather(vm: WeatherVM, opt: WeatherRenderOptions = {}): Bi
     ink: BLACK,
     scale: 4,
   });
-  bmp.text('℃', Math.max(232, 122 + tempW + 12), 104, {
+  bmp.text('℃', Math.max(232, 122 + tempW + 12), 86, {
     font: 'cn16',
     ink: BLACK,
-    scale: fontSize(18),
+    scale: 2,
   });
 
-  bmp.text(sky.text, 150, 168, {
+  bmp.text(sky.text, 150, 162, {
     font: 'cn16',
     ink: BLACK,
-    scale: fontSize(20),
+    scale: 2,
   });
   bmp.text(`${Math.round(vm.todayMin)}~${Math.round(vm.todayMax)}℃`, 268, 176, {
     font: 'cn16',
     ink: BLACK,
-    scale: fontSize(14),
+    scale: 1,
   });
 
-  bmp.text(`体感 ${Math.round(vm.apparent)}℃`, 150, 204, {
+  bmp.text(`体感 ${Math.round(vm.apparent)}℃`, 150, 206, {
     font: 'cn16',
     ink: BLACK,
-    scale: fontSize(14),
+    scale: 1,
   });
-  bmp.text(`湿度 ${Math.round(vm.humidityPct)}%`, 300, 204, {
+  bmp.text(`湿度 ${Math.round(vm.humidityPct)}%`, 250, 206, {
     font: 'cn16',
     ink: BLACK,
-    scale: fontSize(14),
+    scale: 1,
   });
   bmp.text(describeWind(vm.windDirDeg, vm.windSpeedMs), 150, 230, {
     font: 'cn16',
     ink: BLACK,
-    scale: fontSize(14),
+    scale: 1,
   });
   if (vm.precipNowPct !== null && vm.precipNowPct !== undefined) {
-    bmp.text(`降水 ${Math.round(vm.precipNowPct)}%`, 300, 230, {
+    bmp.text(`降水 ${Math.round(vm.precipNowPct)}%`, 250, 230, {
       font: 'cn16',
       ink: BLACK,
-      scale: fontSize(14),
+      scale: 1,
     });
   }
 
@@ -225,7 +222,7 @@ export function renderWeather(vm: WeatherVM, opt: WeatherRenderOptions = {}): Bi
     bmp.text(label, 400, rowY, {
       font: 'cn16',
       ink: BLACK,
-      scale: fontSize(14),
+      scale: 1,
     });
 
     const daySky = describeSkycon(day.skycon);
@@ -234,7 +231,7 @@ export function renderWeather(vm: WeatherVM, opt: WeatherRenderOptions = {}): Bi
     bmp.text(`${Math.round(day.min)}~${Math.round(day.max)}℃`, 492, rowY, {
       font: 'cn16',
       ink: BLACK,
-      scale: fontSize(14),
+      scale: 1,
     });
 
     if (i < forecast.length - 1) {
@@ -245,20 +242,20 @@ export function renderWeather(vm: WeatherVM, opt: WeatherRenderOptions = {}): Bi
   // ── 分隔线 + 图例（y 258..276） ────────────────────────────────────
   bmp.hline(12, 635, 258, BLACK);
 
-  drawIcon(bmp, 'arrow', 470, 270, { scale: 1 });
-  bmp.text('气温(℃)', 492, 264, {
+  drawIcon(bmp, 'arrow', 400, 270, { scale: 1 });
+  bmp.text('气温(℃)', 420, 264, {
     font: 'cn16',
     ink: BLACK,
-    scale: fontSize(12),
+    scale: 1,
   });
 
-  bmp.fillRect(556, 267, 12, 10, RED);
-  bmp.vline(559, 268, 275, WHITE);
-  bmp.vline(564, 268, 275, WHITE);
-  bmp.text('降水概率(%)', 574, 264, {
+  bmp.fillRect(496, 267, 12, 10, RED);
+  bmp.vline(499, 268, 275, WHITE);
+  bmp.vline(504, 268, 275, WHITE);
+  bmp.text('降水概率(%)', 512, 264, {
     font: 'cn16',
     ink: BLACK,
-    scale: fontSize(12),
+    scale: 1,
   });
 
   // ── 逐时折线图（X 40..620，Y_TOP 285 / Y_BOT 410） ──────────────────
@@ -273,7 +270,7 @@ export function renderWeather(vm: WeatherVM, opt: WeatherRenderOptions = {}): Bi
       font: 'cn16',
       ink: BLACK,
       align: 'center',
-      scale: fontSize(16),
+      scale: 1,
     });
     return bmp;
   }
@@ -326,29 +323,29 @@ export function renderWeather(vm: WeatherVM, opt: WeatherRenderOptions = {}): Bi
     const ink: Ink = idx === 0 ? RED : BLACK;
     bmp.fillRect(x - 2, y - 2, 5, 5, ink);
     const label = `${Math.round(hourly[idx]!.temp)}°`;
-    bmp.text(label, x, Math.max(278, y - 18), {
+    bmp.text(label, x, Math.max(276, y - 19), {
       font: 'cn16',
       ink,
       align: 'center',
-      scale: fontSize(12),
+      scale: 1,
     });
   }
 
   // X 轴标签：现在（红）+ 整点小时
   for (const idx of xIndices) {
     if (idx === 0) {
-      bmp.text('现在', 24, 440, {
+      bmp.text('现在', 16, 438, {
         font: 'cn16',
         ink: RED,
-        scale: fontSize(12),
+        scale: 1,
       });
     } else {
       const hp = cstParts(hourly[idx]!.at);
-      bmp.text(`${hp.hour}时`, xOf(idx), 440, {
+      bmp.text(`${hp.hour}时`, xOf(idx), 438, {
         font: 'cn16',
         ink: BLACK,
         align: 'center',
-        scale: fontSize(12),
+        scale: 1,
       });
     }
   }

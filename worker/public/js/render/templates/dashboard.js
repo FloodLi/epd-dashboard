@@ -50,17 +50,17 @@ function drawSectionHead(
   tag        ,
   extra        ,
 )         {
-  const tagW = drawTag(bmp, tag, RIGHT_X, y, { scale: 0.875, padX: 6, padY: 3 });
+  // 标签：16px 粗体白字红底；右侧附加信息用原生 12px 小字
+  const tagW = drawTag(bmp, tag, RIGHT_X, y, { scale: 1, padX: 7, padY: 4, bold: true });
   const extraX = RIGHT_X + tagW + 8;
-  const extraScale = 0.75;
-  bmp.text(extra, extraX, y + 4, { font: 'cn16', ink: BLACK, scale: extraScale });
-  const lineStart = Math.min(RIGHT_EDGE - 12, extraX + measureText(extra, extraScale) + 10);
+  bmp.text(extra, extraX, y + 5, { font: 'cn12', ink: BLACK, scale: 1 });
+  const lineStart = Math.min(RIGHT_EDGE - 12, extraX + measureText(extra, 1, 'cn12') + 10);
   // 顶行（y<44）在右上电量区前收住，避免侵入 x>=576 的留白区
-  const lineEnd = y + 12 < 44 ? Math.min(RIGHT_EDGE, 558) : RIGHT_EDGE;
+  const lineEnd = y + 14 < 44 ? Math.min(RIGHT_EDGE, 558) : RIGHT_EDGE;
   if (lineStart < lineEnd) {
-    bmp.dashedHLine(lineStart, lineEnd, y + 12, BLACK, 2, 3);
+    bmp.dashedHLine(lineStart, lineEnd, y + 14, BLACK, 2, 2);
   }
-  return y + 24;
+  return y + 28;
 }
 
 /** 渲染 648×480 总览页。右上角电量区（x>=576, y<44）留白。 */
@@ -76,7 +76,6 @@ export function renderDashboard(
   // ── 左列 ──────────────────────────────────────────────────────────
   drawHeader(bmp, {
     left: `${p.year}年${p.month}月 ${weekdayFull(p.weekday)}`,
-    leftScale: 0.875,
     leftX: LEFT_X,
     topY: 8,
     line: false,
@@ -91,11 +90,11 @@ export function renderDashboard(
   });
 
   // 农历日期（由调用方通过 weather / now 无法直接得到，vm 可带，缺省由外部补充）
-  bmp.text(vm.lunarDate ?? '', centerX, 114, {
+  bmp.text(vm.lunarDate ?? '', centerX, 110, {
     font: 'cn16',
     ink: BLACK,
     align: 'center',
-    scale: 0.875,
+    scale: 1,
   });
 
   bmp.dashedHLine(LEFT_X, 344, 140, BLACK, 2, 3);
@@ -109,10 +108,10 @@ export function renderDashboard(
       ink: BLACK,
       scale: 3,
     });
-    bmp.text('℃', Math.min(300, 122 + tempW + 6), 148, {
+    bmp.text('℃', Math.min(300, 122 + tempW + 6), 178, {
       font: 'cn16',
       ink: BLACK,
-      scale: 0.875,
+      scale: 1,
     });
     drawRichText(
       bmp,
@@ -121,18 +120,18 @@ export function renderDashboard(
         { text: `  ${Math.round(weather.todayMin)}~${Math.round(weather.todayMax)}℃`, ink: BLACK },
       ],
       104,
-      212,
-      { scale: 0.875 },
+      208,
+      { scale: 1 },
     );
-    bmp.text(`体感${Math.round(weather.apparent)}℃  湿度${Math.round(weather.humidityPct)}%`, 48, 236, {
+    bmp.text(`体感${Math.round(weather.apparent)}℃  湿度${Math.round(weather.humidityPct)}%`, 48, 232, {
       font: 'cn16',
       ink: BLACK,
-      scale: 0.75,
+      scale: 1,
     });
-    bmp.text(describeWind(weather.windDirDeg, weather.windSpeedMs), 48, 258, {
+    bmp.text(describeWind(weather.windDirDeg, weather.windSpeedMs), 48, 254, {
       font: 'cn16',
       ink: BLACK,
-      scale: 0.75,
+      scale: 1,
     });
 
     bmp.dashedHLine(LEFT_X, 344, 282, BLACK, 2, 3);
@@ -145,13 +144,13 @@ export function renderDashboard(
       const item = upcoming[i] ;
       if (!item.day) continue;
       const rowY = 296 + i * 46;
-      bmp.text(item.label, LEFT_X + 2, rowY, { font: 'cn16', ink: BLACK, scale: 0.875 });
+      bmp.text(item.label, LEFT_X + 2, rowY, { font: 'cn16', ink: BLACK, scale: 1 });
       const skyN = describeSkycon(item.day.skycon);
       drawIcon(bmp, skyN.icon, 84, rowY - 4, { scale: 1 });
       bmp.text(`${Math.round(item.day.min)}~${Math.round(item.day.max)}℃`, 138, rowY, {
         font: 'cn16',
         ink: BLACK,
-        scale: 0.875,
+        scale: 1,
       });
     }
   }
@@ -186,14 +185,14 @@ export function renderDashboard(
         bmp.text(timeLabel, RIGHT_X, y, {
           font: 'cn16',
           ink: item.allDay ? RED : BLACK,
-          scale: 0.875,
+          scale: 1,
         });
       }
       const title = item.title ?? '';
       const titleX = RIGHT_X + 54;
-      const locW = item.location ? measureText(` @${item.location}`, 0.875) : 0;
+      const locW = item.location ? measureText(` @${item.location}`, 1) : 0;
       const maxTitleW = Math.max(40, RIGHT_EDGE - titleX - locW);
-      const clipped = clip(title, maxTitleW, 0.875);
+      const clipped = clip(title, maxTitleW, 1);
       drawRichText(
         bmp,
         [
@@ -202,7 +201,7 @@ export function renderDashboard(
         ],
         titleX,
         y,
-        { scale: 0.875 },
+        { scale: 1 },
       );
       y += 26;
     }
@@ -216,14 +215,14 @@ export function renderDashboard(
     y = drawSectionHead(bmp, y, '待办', `还有 ${undone} 项`);
     for (const todo of todos) {
       if (y + 24 > DASHBOARD_HEIGHT - 6) break;
-      drawCheckbox(bmp, RIGHT_X + 2, y + 2, !!todo.done, 14, BLACK);
+      drawCheckbox(bmp, RIGHT_X + 2, y + 1, !!todo.done, 16, BLACK);
       const runs = []                                ;
       if (todo.tag) runs.push({ text: `${todo.tag} `, ink: RED });
-      const tagW = todo.tag ? measureText(`${todo.tag} `, 0.875) : 0;
-      runs.push({ text: clip(todo.text ?? '', Math.max(40, RIGHT_W - 24 - tagW), 0.875), ink: BLACK });
-      const textW = drawRichText(bmp, runs, RIGHT_X + 24, y, { scale: 0.875 });
+      const tagW = todo.tag ? measureText(`${todo.tag} `, 1) : 0;
+      runs.push({ text: clip(todo.text ?? '', Math.max(40, RIGHT_W - 26 - tagW), 1), ink: BLACK });
+      const textW = drawRichText(bmp, runs, RIGHT_X + 26, y, { scale: 1 });
       if (todo.done) {
-        bmp.hline(RIGHT_X + 24, RIGHT_X + 24 + textW, y + 9, BLACK);
+        bmp.hline(RIGHT_X + 26, RIGHT_X + 26 + textW, y + 9, BLACK);
       }
       y += 26;
     }

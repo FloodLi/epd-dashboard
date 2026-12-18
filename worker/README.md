@@ -21,6 +21,7 @@ Cloudflare Worker（`name: "epd-dashboard"`）：把天气/日历/日程等模�
 | `poetry` | 古诗词（红标题 + 朝代作者 + 居中正文 + 右下红印章） |
 
 所有模板均为 648×480 三色；**右上角电量区（`x >= 576, y < 44`）必须留白**，由 nRF52811 固件本地读取电压后绘制。
+字号与笔画：正文使用原生 16px（`cn16`/`num16`）或原生 12px（`cn12`/`num12`，文泉驿 9pt 点阵）字形，放大只用整数倍（2×/3×/4×…）；标题与红底标签启用 1px 伪粗体，主分隔线与复选框使用 2px 笔画，避免小数缩放带来的粗细不均与发虚。
 `weather` 使用 `/api/weather` 的彩云数据；其余模板当前使用 `src/render/templates/samples.ts` 的示例 VM（按当前时间纯计算生成），
 后续可在 `Gateway.renderJob` 接入真实数据源并传入 `renderTemplate({ template, weather, now, data })`。
 
@@ -75,7 +76,7 @@ cd worker
 npm test                # node --test，覆盖渲染/农历/协议/队列/D1/API 等
 node --check public/app.js
 npm run build:public    # 把同构模块（src/render、src/ble、src/weather）生成到 public/js
-npm run glyphs          # 由字体 + scripts/charset-weather.txt 重新生成 src/render/glyphs.ts
+npm run glyphs          # 12pt + 9pt 字库 + charset-weather.txt → CN16/CN12 字形表
 npm run preview         # 生成本地可在浏览器打开的 public/preview.html
 ```
 

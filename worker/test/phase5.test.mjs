@@ -29,11 +29,19 @@ import {
   createSampleTimetable,
   createSampleTodo,
 } from '../src/render/templates/samples.ts';
-import { measureText } from '../src/render/templates/layout.ts';
+import { measureText, textHeight } from '../src/render/templates/layout.ts';
 import { createSampleWeather } from '../src/weather/sample.ts';
 import { handlePreview, planesToPng } from '../src/api/preview.ts';
 import { buildAlertText, notifyFailure } from '../src/alert.ts';
-import { BLACK, RED, WHITE } from '../src/render/canvas.ts';
+import { BLACK, RED, WHITE, Bitmap } from '../src/render/canvas.ts';
+import {
+  CN12,
+  CN12_HEIGHT,
+  CN12_WIDTH,
+  NUM12,
+  NUM12_HEIGHT,
+  NUM12_WIDTH,
+} from '../src/render/glyphs.ts';
 
 const NOW = new Date('2026-10-09T10:15:00+00:00'); // UTC+8 = 2026-10-09 18:15
 const DAY_NOW = new Date('2026-10-09T02:15:00+00:00'); // UTC+8 = 2026-10-09 10:15
@@ -437,4 +445,48 @@ test('planesToPng 在模板输出上仍可用（抽查 calendar）', async () =>
   const header = parsePngHeader(png);
   assert.equal(header.width, 648);
   assert.equal(header.height, 480);
+});
+
+
+// ── 4. 字形与字号策略（原生 12px 小字 + 整数缩放 + 伪粗体）──────────────
+
+test('原生 12px 小字表 CN12/NUM12：12×14 / 8×14 点阵，模板文案完整', () => {
+  assert.equal(CN12_WIDTH, 12);
+  assert.equal(CN12_HEIGHT, 14);
+  assert.equal(NUM12_WIDTH, 8);
+  assert.equal(NUM12_HEIGHT, 14);
+  assert.ok(Object.keys(CN12).length >= 700, `CN12 仅 ${Object.keys(CN12).length} 字`);
+  assert.ok(Object.keys(NUM12).length >= 70, `NUM12 仅 ${Object.keys(NUM12).length} 字`);
+  for (const ch of '待办完成日程留言课程表古诗词回乡偶书节气休班全天') {
+    const glyph = CN12[ch.codePointAt(0)];
+    assert.ok(glyph instanceof Uint8Array, `CN12 缺少 ${ch}`);
+    assert.equal(glyph.length, 14 * 2, `${ch} 应为 12×14 点阵`);
+  }
+  for (const ch of '0123456789:%/.') {
+    const glyph = NUM12[ch.codePointAt(0)];
+    assert.ok(glyph instanceof Uint8Array, `NUM12 缺少 ${ch}`);
+    assert.equal(glyph.length, 14, `${ch} 应为 8×14 点阵`);
+  }
+  assert.equal(textHeight('cn12'), 14);
+  assert.equal(textHeight('cn16'), 16);
+});
+
+test('字号与笔画：cn12 提供原生小字宽，bold 增厚笔画且不改变排版宽度', () => {
+  const smallW = measureText('完成 2/7', 1, 'cn12');
+  const bigW = measureText('完成 2/7', 1, 'cn16');
+  assert.ok(smallW > 0 && smallW < bigW, `cn12 应比 cn16 窄: ${smallW} vs ${bigW}`);
+
+  const plain = new Bitmap(64, 24);
+  const bold = new Bitmap(64, 24);
+  const plainW = plain.text('待办', 2, 2, { font: 'cn16', ink: BLACK, scale: 1 });
+  const boldW = bold.text('待办', 2, 2, { font: 'cn16', ink: BLACK, scale: 1, bold: true });
+  assert.equal(plainW, boldW, 'bold 不应改变排版宽度');
+  assert.ok(plainW > 0, 'cn16 文本宽度应大于 0');
+  assert.ok(countInk(bold, 0, 0, 64, 24, BLACK) > countInk(plain, 0, 0, 64, 24, BLACK), 'bold 应增加墨水覆盖');
+
+  // 小字直接用 cn12 原生绘制，不依赖小数缩放
+  const bmp = new Bitmap(120, 24);
+  const w = bmp.text('12月19日', 2, 2, { font: 'cn12', ink: BLACK, scale: 1 });
+  assert.equal(w, measureText('12月19日', 1, 'cn12'));
+  assert.ok(countInk(bmp, 0, 0, 120, 24, BLACK) > 20);
 });

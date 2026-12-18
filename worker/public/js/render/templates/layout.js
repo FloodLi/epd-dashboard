@@ -38,11 +38,6 @@ export function pad2(n        )         {
   return n < 10 ? `0${n}` : String(n);
 }
 
-/** glyphs.ts 的基础字高为 16px；传目标字号得到缩放系数。 */
-export function fontSize(px        )         {
-  return px / 16;
-}
-
 export function weekdayFull(weekday        )         {
   return `星期${WEEK_CHARS[((weekday % 7) + 7) % 7]}`;
 }
@@ -51,13 +46,25 @@ export function weekdayShort(weekday        )         {
   return WEEK_SHORT[((weekday % 7) + 7) % 7] ;
 }
 
-/** 与 Bitmap.text 的字宽规则一致（cn16 下 ASCII 走 NUM16 8×16）。 */
+/** 各字体单元高度（像素，未缩放），与 canvas.ts 字形表一致。 */
+export const FONT_HEIGHT                         = {
+  cn16: 16,
+  num16: 16,
+  cn12: 14,
+  num12: 14,
+  num8: 8,
+};
+
+export function textHeight(font         = 'cn16', scale         = 1)         {
+  return Math.round((FONT_HEIGHT[font] ?? 16) * scale);
+}
+
+/** 与 Bitmap.text 的字宽规则一致（cn16/cn12 下 ASCII 走 num16/num12，8px 宽）。 */
 export function glyphWidth(cp        , scale        , font         = 'cn16')         {
   if (cp === 0x20 || cp === 0x09 || cp === 0x0a || cp === 0x0d) return Math.max(1, Math.round(4 * scale));
-  if (cp >= 0x20 && cp <= 0x7e) {
-    if (font === 'cn16' || font === 'num16' || font === 'num8') return Math.max(1, Math.round(8 * scale));
-  }
-  return Math.max(1, Math.round(16 * scale));
+  if (cp >= 0x20 && cp <= 0x7e) return Math.max(1, Math.round(8 * scale));
+  const base = font === 'cn12' ? 12 : 16;
+  return Math.max(1, Math.round(base * scale));
 }
 
 function glyphGap(cp        , scale        )         {
@@ -121,7 +128,13 @@ export function drawRichText(
 }
 
 /** 按像素宽度折行；超出 maxLines 的行被截断。 */
-export function wrapLines(text        , maxWidth        , scale        , maxLines        )           {
+export function wrapLines(
+  text        ,
+  maxWidth        ,
+  scale        ,
+  maxLines        ,
+  font         = 'cn16',
+)           {
   const lines           = [];
   for (const para of String(text ?? '').split(/\r?\n/)) {
     if (lines.length >= maxLines) break;
@@ -135,7 +148,7 @@ export function wrapLines(text        , maxWidth        , scale        , maxLine
     for (let i = 0; i < chars.length; i++) {
       const ch = chars[i] ;
       const cp = ch.codePointAt(0) ?? 0;
-      const cw = glyphWidth(cp, scale);
+      const cw = glyphWidth(cp, scale, font);
       if (line && width + cw > maxWidth) {
         lines.push(line);
         line = '';
@@ -157,15 +170,16 @@ export function drawWrappedText(
   x        ,
   y        ,
   maxWidth        ,
-  opt                                                                       ,
+  opt                                                                                      ,
 )         {
   const scale = opt.scale ?? 1;
+  const font = opt.font ?? 'cn16';
   const maxLines = opt.maxLines ?? 2;
-  const lineHeight = opt.lineHeight ?? Math.round(18 * scale);
-  const lines = wrapLines(text, maxWidth, scale, maxLines);
+  const lineHeight = opt.lineHeight ?? Math.round(textHeight(font, scale) * 1.4);
+  const lines = wrapLines(text, maxWidth, scale, maxLines, font);
   for (let i = 0; i < lines.length; i++) {
     bmp.text(lines[i] , x, y + i * lineHeight, {
-      font: 'cn16',
+      font,
       ink: opt.ink ?? BLACK,
       scale,
     });
@@ -208,29 +222,38 @@ export function dashedVLine(
                  
                 
                 
+                
+                 
  
 
-/** 红色标签块（白字），返回整体宽度。 */
+/** 红色标签块（白字），返回整体宽度。默认原生 16px 粗体白字，清晰度高。 */
 export function drawTag(bmp        , text        , x        , y        , opt          = {})         {
   const scale = opt.scale ?? 1;
+  const font = opt.font ?? 'cn16';
   const padX = opt.padX ?? 6;
   const padY = opt.padY ?? 3;
-  const textW = measureText(text, scale);
-  const textH = 16 * scale;
+  const textW = measureText(text, scale, font);
+  const textH = textHeight(font, scale);
   const w = Math.round(textW + padX * 2);
   const h = Math.round(textH + padY * 2);
   bmp.fillRect(x, y, w, h, opt.bg ?? RED);
   bmp.text(text, x + padX, y + padY, {
-    font: 'cn16',
+    font,
     ink: opt.fg ?? WHITE,
     scale,
+    bold: opt.bold,
   });
   return w;
 }
 
-/** 14×14 复选框；checked 时画对勾。 */
-export function drawCheckbox(bmp        , x        , y        , checked         , size         = 14, ink      = BLACK)       {
-  bmp.rect(x, y, size, size, ink);
+/** 复选框（默认 16×16）；2px 边框 + 2px 对勾，墨水屏上更醒目。 */
+export function drawCheckbox(bmp        , x        , y        , checked         , size         = 16, ink      = BLACK)       {
+  // 2px 粗边框（小尺寸也保持 2px，避免三色屏上细框发虚）
+  const b = size >= 12 ? 2 : 1;
+  bmp.fillRect(x, y, size, b, ink);
+  bmp.fillRect(x, y + size - b, size, b, ink);
+  bmp.fillRect(x, y, b, size, ink);
+  bmp.fillRect(x + size - b, y, b, size, ink);
   if (!checked) return;
   const x0 = x + Math.round(size * 0.18);
   const x1 = x + Math.round(size * 0.42);
@@ -248,6 +271,8 @@ export function drawCheckbox(bmp        , x        , y        , checked         
                              
                
                  
+                    
+                     
                      
                       
                  
@@ -257,25 +282,32 @@ export function drawCheckbox(bmp        , x        , y        , checked         
                  
  
 
-/** 标准顶栏：左标题 + 右日期信息；右上电量区（x>=576, y<44）留白。 */
+/** 标准顶栏：左标题（16px 粗体）+ 右日期（原生 12px）；右上电量区（x>=576, y<44）留白。 */
 export function drawHeader(bmp        , opt            )       {
-  const leftScale = opt.leftScale ?? 1.25;
-  const rightScale = opt.rightScale ?? 0.75;
-  bmp.text(opt.left, opt.leftX ?? 14, opt.topY ?? 10, {
-    font: 'cn16',
+  const leftFont = opt.leftFont ?? 'cn16';
+  const rightFont = opt.rightFont ?? 'cn12';
+  const leftScale = opt.leftScale ?? 1;
+  const rightScale = opt.rightScale ?? 1;
+  const topY = opt.topY ?? 10;
+  bmp.text(opt.left, opt.leftX ?? 14, topY, {
+    font: leftFont,
     ink: BLACK,
     scale: leftScale,
+    bold: leftFont === 'cn16' && leftScale === 1,
   });
   if (opt.right) {
-    bmp.text(opt.right, opt.rightX ?? 564, (opt.topY ?? 10) + 2, {
-      font: 'cn16',
+    bmp.text(opt.right, opt.rightX ?? 564, topY + 2, {
+      font: rightFont,
       ink: BLACK,
       align: 'right',
       scale: rightScale,
     });
   }
   if (opt.line !== false) {
-    bmp.hline(12, 636, opt.lineY ?? 44, BLACK);
+    const ly = opt.lineY ?? 44;
+    // 顶栏分隔线 2px，提升三色屏上的结构对比度
+    bmp.hline(12, 636, ly, BLACK);
+    bmp.hline(12, 636, ly + 1, BLACK);
   }
 }
 

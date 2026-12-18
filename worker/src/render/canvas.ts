@@ -2,10 +2,18 @@
 // 颜色是枚举而不是 RGB：WHITE / BLACK / RED，toPlanes() 直接输出两个 1bpp 位平面。
 
 import {
+  CN12,
+  CN12_ASCENT,
+  CN12_HEIGHT,
+  CN12_WIDTH,
   CN16,
   CN16_ASCENT,
   CN16_HEIGHT,
   CN16_WIDTH,
+  NUM12,
+  NUM12_ASCENT,
+  NUM12_HEIGHT,
+  NUM12_WIDTH,
   NUM16,
   NUM16_ASCENT,
   NUM16_HEIGHT,
@@ -23,14 +31,16 @@ export const BLACK = 1;
 export const RED = 2;
 
 export type Ink = 0 | 1 | 2;
-export type FontId = 'cn16' | 'num16' | 'num8';
+export type FontId = 'cn16' | 'num16' | 'cn12' | 'num12' | 'num8';
 
 export interface TextOpt {
   font: FontId;
   ink: Ink;
   align?: 'left' | 'center' | 'right';
-  /** 最近邻缩放系数；支持小数（如 16px 字号放大到 20px 用 1.25），4 即 4 倍。 */
+  /** 最近邻缩放系数；建议用正整数（1/2/3/4…），避免小数缩放导致笔画粗细不均。 */
   scale?: number;
+  /** 伪粗体：横向扩 1px，用于 16px 标题/标签提升墨水屏对比度（小字与放大文字不生效）。 */
+  bold?: boolean;
 }
 
 export interface Planes {
@@ -63,6 +73,22 @@ const FONTS: Record<FontId, FontSpec> = {
     ascent: NUM16_ASCENT,
     bytesPerRow: Math.ceil(NUM16_WIDTH / 8),
     glyphs: NUM16,
+  },
+  cn12: {
+    id: 'cn12',
+    width: CN12_WIDTH,
+    height: CN12_HEIGHT,
+    ascent: CN12_ASCENT,
+    bytesPerRow: Math.ceil(CN12_WIDTH / 8),
+    glyphs: CN12,
+  },
+  num12: {
+    id: 'num12',
+    width: NUM12_WIDTH,
+    height: NUM12_HEIGHT,
+    ascent: NUM12_ASCENT,
+    bytesPerRow: Math.ceil(NUM12_WIDTH / 8),
+    glyphs: NUM12,
   },
   num8: {
     id: 'num8',
@@ -262,16 +288,17 @@ export class Bitmap {
         continue;
       }
 
-      // 1) 首选当前字体；cn16 遇到 ASCII 时优先用 NUM16（8×16），避免每个数字占 16px 宽格
+      // 1) 中文主字体遇到 ASCII 时优先用同字号的数字字体（num16/num12，8px 宽），避免每个数字占 16px 宽格
+      const asciiSpec = spec.id === 'cn16' ? FONTS.num16 : spec.id === 'cn12' ? FONTS.num12 : null;
       let useSpec = false;
-      if (spec.id === 'cn16' && cp >= 0x20 && cp <= 0x7e && FONTS.num16.glyphs[cp]) {
+      if (asciiSpec && cp >= 0x20 && cp <= 0x7e && asciiSpec.glyphs[cp]) {
         useSpec = false;
       } else if (spec.glyphs[cp]) {
         useSpec = true;
       }
 
-      if (spec.id === 'cn16' && cp >= 0x20 && cp <= 0x7e && FONTS.num16.glyphs[cp]) {
-        const drawWidth = Math.max(1, Math.round(NUM16_WIDTH * scale));
+      if (asciiSpec && cp >= 0x20 && cp <= 0x7e && asciiSpec.glyphs[cp]) {
+        const drawWidth = Math.max(1, Math.round(asciiSpec.width * scale));
         const gap = Math.max(0, Math.round(1 * scale));
         parts.push({
           kind: 'glyph',
@@ -279,10 +306,10 @@ export class Bitmap {
           drawWidth,
           gap,
           topOffset: 0,
-          data: FONTS.num16.glyphs[cp],
-          gw: NUM16_WIDTH,
-          gh: NUM16_HEIGHT,
-          rowBytes: Math.ceil(NUM16_WIDTH / 8),
+          data: asciiSpec.glyphs[cp],
+          gw: asciiSpec.width,
+          gh: asciiSpec.height,
+          rowBytes: asciiSpec.bytesPerRow,
         });
         pushSpacing(drawWidth, gap, isLast);
         continue;
@@ -290,7 +317,7 @@ export class Bitmap {
 
       if (useSpec) {
         const drawWidth = Math.max(1, Math.round(spec.width * scale));
-        const spacing = spec.id === 'num16' ? 1 : 0;
+        const spacing = spec.id === 'num16' || spec.id === 'num12' ? 1 : 0;
         const gap = Math.max(0, Math.round(spacing * scale));
         parts.push({
           kind: 'glyph',
@@ -347,9 +374,10 @@ export class Bitmap {
     if (opt.align === 'center') cursor = x - Math.round(totalWidth / 2);
     else if (opt.align === 'right') cursor = x - totalWidth;
 
+    const bold = !!opt.bold && scale <= 1;
     for (const p of parts) {
       if (p.kind === 'glyph' || p.kind === 'fallback') {
-        this.paintGlyph(p.data!, p.gw!, p.gh!, p.rowBytes!, cursor, y + p.topOffset, scale, opt.ink);
+        this.paintGlyph(p.data!, p.gw!, p.gh!, p.rowBytes!, cursor, y + p.topOffset, scale, opt.ink, bold);
       } else if (p.kind === 'missing') {
         this.paintMissingBox(cursor, y, p.missingW!, p.missingH!, scale, opt.ink);
       }
@@ -368,6 +396,7 @@ export class Bitmap {
     top: number,
     scale: number,
     ink: Ink,
+    bold: boolean = false,
   ): void {
     const dstW = Math.max(1, Math.round(gw * scale));
     const dstH = Math.max(1, Math.round(gh * scale));
@@ -389,7 +418,11 @@ export class Bitmap {
             }
           }
         }
-        if (on) this.set(left + ox, top + oy, ink);
+        if (on) {
+          this.set(left + ox, top + oy, ink);
+          // 伪粗体：横向多铺 1px（仅 1 倍字号，增加竖向笔画厚度，提升三色墨水屏对比度）
+          if (bold) this.set(left + ox + 1, top + oy, ink);
+        }
       }
     }
   }

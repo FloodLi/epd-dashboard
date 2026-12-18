@@ -23,7 +23,7 @@ export interface AgendaRenderOptions {
 
 const MARGIN_X = 14;
 const TIME_X = MARGIN_X;
-const TITLE_X = 96;
+const TITLE_X = 90;
 const RIGHT_EDGE = 636;
 const CONTENT_TOP = 56;
 const CONTENT_BOTTOM = 472;
@@ -52,12 +52,11 @@ export function renderAgenda(vm: AgendaVM, opt: AgendaRenderOptions = {}): Bitma
   const totalItems = days.reduce((n, d) => n + (d.items?.length ?? 0), 0);
 
   // ── 顶栏 ──────────────────────────────────────────────────────────
-  bmp.text('日程', MARGIN_X, 10, { font: 'cn16', ink: BLACK, scale: 1.125 });
-  bmp.text(`接下来 ${totalItems} 项`, 66, 14, { font: 'cn16', ink: BLACK, scale: 0.75 });
+  bmp.text('日程', MARGIN_X, 10, { font: 'cn16', ink: BLACK, scale: 1, bold: true });
+  bmp.text(`接下来 ${totalItems} 项`, 60, 12, { font: 'cn12', ink: BLACK, scale: 1 });
   drawHeader(bmp, {
     left: '',
     right: `${today.month}月${today.day}日 ${weekdayShort(today.weekday)}`,
-    rightScale: 0.875,
     leftX: MARGIN_X,
     topY: 10,
   });
@@ -80,23 +79,23 @@ export function renderAgenda(vm: AgendaVM, opt: AgendaRenderOptions = {}): Bitma
     const prefix = diff === 0 ? '今天 ' : diff === 1 ? '明天 ' : '';
     const label = `${prefix}${dp.month}月${dp.day}日 ${weekdayShort(dp.weekday)}`;
     const ink = diff === 0 ? RED : BLACK;
-    const labelW = bmp.text(label, MARGIN_X, y, { font: 'cn16', ink, scale: 1 });
+    const labelW = bmp.text(label, MARGIN_X, y, { font: 'cn16', ink, scale: 1, bold: true });
     const lineX = Math.min(RIGHT_EDGE - 20, MARGIN_X + labelW + 12);
     if (lineX < RIGHT_EDGE) {
-      bmp.dashedHLine(lineX, RIGHT_EDGE, y + 10, BLACK, 2, 3);
+      bmp.dashedHLine(lineX, RIGHT_EDGE, y + 10, BLACK, 2, 2);
     }
     y += 26;
 
     for (const item of group.items ?? []) {
       if (y + 24 > CONTENT_BOTTOM) break outer;
       if (item.allDay) {
-        drawTag(bmp, '全天', TIME_X, y - 1, { scale: 0.75, padX: 5, padY: 2 });
+        drawTag(bmp, '全天', TIME_X, y, { font: 'cn12', scale: 1, padX: 5, padY: 2 });
       } else if (item.time) {
-        bmp.text(item.time, TIME_X, y, { font: 'cn16', ink: BLACK, scale: 0.875 });
+        bmp.text(item.time, TIME_X, y, { font: 'cn16', ink: BLACK, scale: 1 });
       }
-      const locW = item.location ? measureText(`  @${item.location}`, 0.875) : 0;
+      const locW = item.location ? measureText(`  @${item.location}`, 1) : 0;
       const titleMax = Math.max(40, RIGHT_EDGE - TITLE_X - locW);
-      const title = clip(item.title ?? '', titleMax, 0.875);
+      const title = clip(item.title ?? '', titleMax, 1);
       drawRichText(
         bmp,
         [
@@ -105,7 +104,7 @@ export function renderAgenda(vm: AgendaVM, opt: AgendaRenderOptions = {}): Bitma
         ],
         TITLE_X,
         y,
-        { scale: 0.875 },
+        { scale: 1 },
       );
       y += 26;
     }

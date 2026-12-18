@@ -142,7 +142,7 @@ export function createSampleAgenda(now: Date = new Date()): AgendaVM {
 
 export function createSampleTimetable(now: Date = new Date()): TimetableVM {
   const p = localParts(now);
-  const todayIndex = p.weekday >= 1 && p.weekday <= 5 ? p.weekday - 1 : 0;
+  const todayIndex = p.weekday >= 1 && p.weekday <= 5 ? p.weekday - 1 : -1;
   const restRow = (): boolean[] => [true, true, true, false, false];
   const subjects = (thu: string, fri: string): (string | null)[] => [null, null, null, thu, fri];
 

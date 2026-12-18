@@ -8,6 +8,7 @@ import {
   drawRichText,
   fillCircle,
   measureText,
+  textHeight,
 } from './layout.js';
 import { daysInMonth } from './lunar.js';
                                                              
@@ -38,18 +39,17 @@ function drawCell(
 )       {
   const isRedDay = weekday === 0 || weekday === 6 || !!cell.isRest || !!cell.festival;
   const dayText = String(cell.day);
-  const dayScale = 1.75; // 28px 高
-  const subScale = 0.75; // 12px 高
+  const dayScale = 2; // 32px 高，整数放大保持笔画锐利
   const subText = cell.festival ?? cell.lunar ?? '';
-  const dayH = Math.round(16 * dayScale);
-  const subH = Math.round(16 * subScale);
+  const dayH = textHeight('num16', dayScale);
+  const subH = textHeight('cn12', 1); // 原生 12px 小字（9pt 点阵）
   const blockH = dayH + 6 + subH;
   const dayTop = y + Math.max(1, Math.round((h - blockH) / 2) - 1);
   const subTop = dayTop + dayH + 6;
   const cx = x + Math.round(w / 2);
 
   if (cell.isToday) {
-    const r = Math.min(27, Math.round(w / 2) - 8, Math.round(h / 2) - 4);
+    const r = Math.min(28, Math.round(w / 2) - 8, Math.round(h / 2) - 4);
     fillCircle(bmp, cx, dayTop + Math.round(blockH / 2), r, RED);
   }
 
@@ -63,22 +63,21 @@ function drawCell(
 
   if (subText) {
     const subInk      = cell.isToday ? WHITE : cell.festival ? RED : BLACK;
-    const fit = measureText(subText, subScale) > w - 4 ? 0.625 : subScale;
     bmp.text(subText, cx, subTop, {
-      font: 'cn16',
+      font: 'cn12',
       ink: subInk,
       align: 'center',
-      scale: fit,
+      scale: 1,
     });
   }
 
-  // 左上「休」/ 右上「班」小标
+  // 左上「休」/ 右上「班」小标（原生 12px，不再用 10px 分数缩放）
   if (cell.isRest) {
-    bmp.text('休', x + 2, y + 2, { font: 'cn16', ink: RED, scale: 0.625 });
+    bmp.text('休', x + 2, y + 2, { font: 'cn12', ink: RED, scale: 1 });
   } else if (cell.isWork) {
     const label = '班';
-    const tw = measureText(label, 0.625);
-    bmp.text(label, x + w - tw - 2, y + 2, { font: 'cn16', ink: BLACK, scale: 0.625 });
+    const tw = measureText(label, 1, 'cn12');
+    bmp.text(label, x + w - tw - 2, y + 2, { font: 'cn12', ink: BLACK, scale: 1 });
   }
 }
 
@@ -99,8 +98,11 @@ export function renderCalendar(vm            , _opt                        = {})
     ],
     14,
     4,
-    { scale: 1.75 },
+    { scale: 2 },
   );
+
+  const titleText = `${year}年${month}月`;
+  const infoX = Math.min(220, 14 + measureText(titleText, 2) + 14);
 
   drawRichText(
     bmp,
@@ -108,9 +110,9 @@ export function renderCalendar(vm            , _opt                        = {})
       { text: `${vm.lunarYear ?? ''}年 `, ink: BLACK },
       { text: `[${vm.zodiac ?? ''}]`, ink: RED },
     ],
-    184,
-    4,
-    { scale: 0.875 },
+    infoX,
+    5,
+    { font: 'cn12', scale: 1 },
   );
   drawRichText(
     bmp,
@@ -118,9 +120,9 @@ export function renderCalendar(vm            , _opt                        = {})
       { text: `${vm.lunarDate ?? ''} `, ink: BLACK },
       { text: `[${vm.weekOfYear ?? ''}周]`, ink: RED },
     ],
-    184,
+    infoX,
     23,
-    { scale: 0.875 },
+    { font: 'cn12', scale: 1 },
   );
 
   // ── 星期条（y 48..80）─────────────────────────────────────────────

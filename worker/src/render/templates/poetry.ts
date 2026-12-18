@@ -30,19 +30,17 @@ export function renderPoetry(vm: PoetryVM, opt: PoetryRenderOptions = {}): Bitma
   drawHeader(bmp, {
     left: '古诗词',
     right: `${p.month}月${p.day}日 ${weekdayShort(p.weekday)}`,
-    leftScale: 1.125,
-    rightScale: 0.875,
     leftX: 14,
     topY: 10,
   });
 
   // ── 标题与作者 ────────────────────────────────────────────────────
   const title = (vm.title ?? '').trim();
-  bmp.text(title, 324, 66, {
+  bmp.text(title, 324, 64, {
     font: 'cn16',
     ink: RED,
     align: 'center',
-    scale: 1.75,
+    scale: 2,
   });
 
   const metaParts = [vm.dynasty, vm.author].filter((s) => s && s.trim().length > 0);
@@ -51,7 +49,7 @@ export function renderPoetry(vm: PoetryVM, opt: PoetryRenderOptions = {}): Bitma
       font: 'cn16',
       ink: BLACK,
       align: 'center',
-      scale: 0.875,
+      scale: 1,
     });
   }
 
@@ -60,10 +58,11 @@ export function renderPoetry(vm: PoetryVM, opt: PoetryRenderOptions = {}): Bitma
   if (lines.length === 0) return bmp;
 
   const maxChars = Math.max(...lines.map((l) => Array.from(l).length), 1);
-  const widthFit = 520 / (maxChars * 16);
-  const heightFit = (BODY_BOTTOM - BODY_TOP) / (lines.length * 16 * 1.32);
-  const scale = Math.max(0.75, Math.min(2.25, widthFit, heightFit));
-  const lineH = Math.round(16 * scale * 1.35);
+  // 只用整数倍缩放（1×16px / 2×32px / 3×48px），避免任意小数缩放产生粗细不均的笔画
+  const widthFit = Math.floor(560 / (maxChars * 16));
+  const heightFit = Math.floor((BODY_BOTTOM - BODY_TOP) / (lines.length * 16 * 1.4));
+  const scale = Math.max(1, Math.min(3, widthFit, heightFit));
+  const lineH = Math.round(16 * scale * 1.4);
   const textH = Math.round(16 * scale);
   const blockH = (lines.length - 1) * lineH + textH;
   const startY = BODY_TOP + Math.max(0, Math.round((BODY_BOTTOM - BODY_TOP - blockH) / 2));

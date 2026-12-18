@@ -43,8 +43,8 @@ export function renderDateCard(
       { text: '日', ink: BLACK },
     ],
     20,
-    8,
-    { scale: 1.75 },
+    4,
+    { scale: 2 },
   );
 
   drawRichText(
@@ -55,7 +55,7 @@ export function renderDateCard(
     ],
     20,
     38,
-    { scale: 0.875 },
+    { scale: 1 },
   );
 
   if (weather) {
@@ -68,20 +68,22 @@ export function renderDateCard(
       ],
       564,
       38,
-      { scale: 0.875, align: 'right' },
+      { scale: 1, align: 'right' },
     );
   }
 
   bmp.hline(20, 628, 66, BLACK);
+  bmp.hline(20, 628, 67, BLACK);
 
   // ── 中部超大日号 ──────────────────────────────────────────────────
-  bmp.text(String(p.day), 324, 134, {
+  bmp.text(String(p.day), 324, 136, {
     font: 'num16',
     ink: BLACK,
     align: 'center',
     scale: 12,
   });
 
+  bmp.hline(20, 628, 399, BLACK);
   bmp.hline(20, 628, 400, BLACK);
 
   // ── 底部左：干支生肖 / 周数 ────────────────────────────────────────
@@ -93,10 +95,10 @@ export function renderDateCard(
       { text: '年', ink: BLACK },
     ],
     20,
-    414,
-    { scale: 0.875 },
+    412,
+    { scale: 1 },
   );
-  bmp.text(`${vm.weekOfYear ?? ''}周`, 20, 440, { font: 'cn16', ink: BLACK, scale: 0.875 });
+  bmp.text(`${vm.weekOfYear ?? ''}周`, 20, 438, { font: 'cn16', ink: BLACK, scale: 1 });
 
   // ── 底部右：下一节气倒计时 ─────────────────────────────────────────
   if (vm.nextTerm && vm.nextTerm.name) {
@@ -107,8 +109,8 @@ export function renderDateCard(
         { text: vm.nextTerm.name, ink: RED },
       ],
       628,
-      414,
-      { scale: 0.875, align: 'right' },
+      412,
+      { scale: 1, align: 'right' },
     );
     drawRichText(
       bmp,
@@ -118,8 +120,8 @@ export function renderDateCard(
         { text: '天', ink: BLACK },
       ],
       628,
-      440,
-      { scale: 0.875, align: 'right' },
+      438,
+      { scale: 1, align: 'right' },
     );
   }
 
