@@ -13,7 +13,12 @@ export const EPD_MODEL_ID_583_BW = 0x11; // 648×480 黑白 UC8179
 
 /** 固件上报的 max_data_len（notify "mtu=244 rle=1"）；BLE 分块 = mtu - 2 = 242。 */
 export const EPD_DEFAULT_MTU = 244;
-export const EPD_INTERLEAVED_COUNT = 50;
+/**
+ * WRITE_IMAGE 流控：每 N 个 writeValueWithoutResponse 插 1 个 writeValueWithResponse。
+ * 默认 0 = 每个分块都用带响应写（逐块确认），避免 50 块连发把 SoftDevice 写命令队列打满而静默丢包；
+ * 如需加速可调成 2~4，不建议再回到 50。
+ */
+export const EPD_INTERLEAVED_COUNT = 0;
 
 export const EpdCmd = {
   SET_PINS: 0x00,

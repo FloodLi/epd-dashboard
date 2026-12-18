@@ -31,7 +31,7 @@ const state = {
     connected: false,
     name: '',
   },
-  busy: { connecting: false, rendering: false, pushing: false },
+  busy: { connecting: false, rendering: false, pushing: false, clearing: false },
 };
 
 // ── 通用 UI 工具 ──────────────────────────────────────────────────────
@@ -492,11 +492,13 @@ function updateBleState() {
 function updateBleButtons() {
   const ble = state.ble;
   const busy = state.busy;
-  $('btn-render').disabled = busy.rendering || busy.pushing;
-  $('btn-ble-connect').disabled = !ble.supported || busy.connecting || busy.pushing || ble.connected;
-  $('btn-ble-disconnect').disabled = !ble.connected || busy.pushing;
+  const busyBle = busy.pushing || busy.clearing;
+  $('btn-render').disabled = busy.rendering || busyBle;
+  $('btn-ble-connect').disabled = !ble.supported || busy.connecting || busyBle || ble.connected;
+  $('btn-ble-disconnect').disabled = !ble.connected || busyBle;
+  $('btn-ble-clear').disabled = !ble.connected || !ble.session || busyBle || busy.connecting;
   $('btn-ble-push').disabled =
-    !ble.connected || !ble.session || !state.preview || state.previewStale || busy.pushing || busy.connecting;
+    !ble.connected || !ble.session || !state.preview || state.previewStale || busyBle || busy.connecting;
 }
 
 function decodeDataView(value) {
@@ -644,9 +646,10 @@ async function pushToScreen() {
   const session = ble.session;
   state.busy.pushing = true;
   updateBleButtons();
-  $('push-progress').textContent = '准备发送…';
+  $('push-progress').textContent = '重置驱动并清显存…';
   const t0 = performance.now();
-  log(`开始推送 ${preview.width}×${preview.height}：MTU ${session.mtu}，RLE ${session.rleSupport ? '开' : '关'}`);
+  const flow = session.interleavedCount === 0 ? '逐块确认' : `每 ${session.interleavedCount} 块确认`;
+  log(`开始推送 ${preview.width}×${preview.height}：MTU ${session.mtu}，RLE ${session.rleSupport ? '开' : '关'}，${flow}`);
   try {
     await session.pushImage(preview.planes);
     const seconds = ((performance.now() - t0) / 1000).toFixed(1);
@@ -664,6 +667,43 @@ async function pushToScreen() {
     showToast(`推送失败: ${err && err.message ? err.message : err}`, 'error');
   } finally {
     state.busy.pushing = false;
+    updateBleButtons();
+  }
+}
+
+async function clearScreen() {
+  const ble = state.ble;
+  if (!ble.connected || !ble.session) {
+    showToast('请先连接屏幕', 'error');
+    return;
+  }
+  if (state.busy.pushing || state.busy.clearing) return;
+  if (!window.confirm('确认清空屏幕？将清显存并全刷为白色。')) return;
+
+  const session = ble.session;
+  state.busy.clearing = true;
+  updateBleButtons();
+  $('push-progress').textContent = '清屏中（清显存并全刷白）…';
+  log('发送清屏指令（CLEAR → 全刷白）…');
+  const t0 = performance.now();
+  try {
+    // CLEAR 带 refresh=1：固件 init + 两片显存填 0xFF + DRF 全屏刷新为白色
+    await session.clear(true);
+    const seconds = ((performance.now() - t0) / 1000).toFixed(1);
+    $('push-progress').textContent = `清屏指令已发送（${seconds} s）；等待屏幕刷白（约 2~3 s）…`;
+    log(`清屏完成，耗时 ${seconds} s；屏幕刷新完成前请不要操作。`, 'ok');
+    setTimeout(() => {
+      if (state.ble.connected) {
+        $('push-progress').textContent = `清屏完成（${seconds} s）。屏幕应已全白。`;
+        log('清屏等待结束。');
+      }
+    }, 3000);
+  } catch (err) {
+    log(`清屏失败：${err && err.message ? err.message : err}`, 'error');
+    $('push-progress').textContent = '清屏失败';
+    showToast(`清屏失败: ${err && err.message ? err.message : err}`, 'error');
+  } finally {
+    state.busy.clearing = false;
     updateBleButtons();
   }
 }
@@ -702,6 +742,7 @@ function bindEvents() {
   $('btn-render').addEventListener('click', renderPreview);
   $('btn-ble-connect').addEventListener('click', connectBle);
   $('btn-ble-disconnect').addEventListener('click', disconnectBle);
+  $('btn-ble-clear').addEventListener('click', clearScreen);
   $('btn-ble-push').addEventListener('click', pushToScreen);
   $('ble-source').addEventListener('change', () => markPreviewStale('数据源已变化'));
   $('ble-template').addEventListener('change', () => markPreviewStale('模板已变化'));

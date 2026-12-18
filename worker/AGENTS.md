@@ -125,7 +125,7 @@ red   = Uint8Array(height * byteWidth)           // 38,880 B
   `weather` 由彩云数据渲染；其余模板当前由同构纯计算的示例 VM（`src/render/templates/samples.ts`，基于 `now` 生成农历/节气/周数与示例文案）渲染，
   `renderTemplate({ template, weather, now, data })` 支持显式传入 `data` 覆盖。所有模板右上角电量区（`x>=576, y<44`）必须留白。
 - 新增模板文案汉字需追加到 `scripts/charset-weather.txt` 并重跑 `npm run glyphs`（`src/render/glyphs.ts` 为生成产物，不手改）；`test/phase5.test.mjs` 会捕获缺字告警。
-- Web Bluetooth 直推：`src/ble/session.ts` 的 `EpdBleSession` 按 `html/js/main.js` 时序发送 `INIT → WRITE_IMAGE(黑面, 'bw') → WRITE_IMAGE(红面, 'red') → REFRESH`，流控为每 50 个无响应写插 1 个带响应写；`REFRESH` 后无 BUSY 回执通道，页面只提示等待约 2~3 s。
+- Web Bluetooth 直推：`src/ble/session.ts` 的 `EpdBleSession` 每次 `pushImage()` 依次发 `INIT（硬件复位驱动）→ CLEAR(refresh=0，清显存不刷屏) → WRITE_IMAGE(黑面, 'bw') → WRITE_IMAGE(红面, 'red') → REFRESH`；流控默认逐块 `writeValueWithResponse`（`EPD_INTERLEAVED_COUNT=0`），避免 50 块无响应连发在固件写事件队列溢出时丢块导致花屏/旧帧残留；`REFRESH` 后无 BUSY 回执通道，页面只提示等待约 2~3 s。
 
 ---
 

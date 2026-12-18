@@ -2,7 +2,9 @@
 // 时序与 html/js/main.js 对齐：
 //   startNotifications → 首条通知收 epd_config_t → write(INIT, [model_id]) → notify "mtu=244 rle=1"
 //   → writeImage(black, 'bw') → writeImage(red, 'red') → write(REFRESH)
-// 流控：每连续 interleavedCount（50）个 writeValueWithoutResponse 插一个 writeValueWithResponse。
+// 流控：默认每个 WRITE_IMAGE 分块都用 writeValueWithResponse（interleavedCount=0，逐块确认）；
+//       可配置 interleavedCount=N>0 时每 N 个无响应写插 1 个带响应写。
+// 推送：每次 pushImage 先 INIT（硬件复位驱动）并清 RAM（CLEAR 只填白不刷屏，避免沿用旧残帧），再写双平面 + REFRESH。
 
 import {
   EPD_DEFAULT_MTU,
@@ -42,6 +44,20 @@ import { rleCompressMTU } from './rle.js';
                                 
                                    
 
+                                   
+                                                                        
+                   
+     
+                             
+                                                
+                                               
+               
+     
+                                  
+                                                       
+                   
+ 
+
                                        
                      
                             
@@ -57,6 +73,8 @@ export class EpdBleSession {
   mtu         = EPD_DEFAULT_MTU;
   rleSupport = false;
   firmwareTime                = null;
+  /** 上一次 init() 使用的型号 ID（pushImage 重新 INIT 时复用）。 */
+  lastModelId         = EPD_MODEL_ID_583_TRI;
 
                    now              ;
                    onProgress                                    ;
@@ -64,7 +82,9 @@ export class EpdBleSession {
 
   constructor(options                      ) {
     this.char = options.char;
-    this.interleavedCount = Math.max(1, Math.floor(options.interleavedCount ?? EPD_INTERLEAVED_COUNT));
+    const rawCount = options.interleavedCount ?? EPD_INTERLEAVED_COUNT;
+    // 0 = 每个分块都带响应；非法值回落到 0（可靠优先）
+    this.interleavedCount = Number.isFinite(rawCount) ? Math.max(0, Math.floor(rawCount)) : 0;
     this.now = options.now ?? (() => Date.now());
     this.onProgress = options.onProgress;
   }
@@ -121,6 +141,7 @@ export class EpdBleSession {
 
   /** 发送 INIT（带型号 ID，默认 0x10 三色 5.83"）。 */
   init(modelId         = EPD_MODEL_ID_583_TRI)                {
+    this.lastModelId = modelId & 0xff;
     return this.write(EpdCmd.INIT, [modelId & 0xff], true);
   }
 
@@ -173,15 +194,26 @@ export class EpdBleSession {
     }
   }
 
-  /** 先黑面 → 再红面 → 最后 REFRESH（顺序不可反）。 */
-  async pushImage(planes             )                {
+  /**
+   * 推送一帧：重新 INIT（默认）→ 清显存（默认只清 RAM 不刷屏）→ 黑面 → 红面 → REFRESH（顺序不可反）。
+   * 固件按 `WRITE_IMAGE` 流式写 DTM1/DTM2，每次推送必须完整覆盖两片 38880 B；
+   * 旧内容由整帧覆盖 + REFRESH 全屏波形清除，清 RAM 只是保证起点干净、丢块时不会露出旧帧。
+   */
+  async pushImage(planes             , options                   = {})                {
+    const reinit = options.reinit !== false;
+    const clearMode = options.clear === undefined ? 'ram' : options.clear;
+    if (reinit) await this.init(options.modelId ?? this.lastModelId);
+    if (clearMode) await this.clear(clearMode === 'flash');
     await this.writeImage(planes.black, 'bw');
     await this.writeImage(planes.red, 'red');
     await this.write(EpdCmd.REFRESH, null, true);
   }
 
-  /** 清屏（固件会顺带把 display_mode 置为 MODE_PICTURE）。 */
-  clear()                {
-    return this.write(EpdCmd.CLEAR, null, true);
+  /**
+   * 清屏/清显存（固件会顺带把 display_mode 置为 MODE_PICTURE）。
+   * refresh=true（默认）填白后立即全刷；refresh=false 只把 DTM1/DTM2 填 0xFF 不刷屏。
+   */
+  clear(refresh          = true)                {
+    return this.write(EpdCmd.CLEAR, [refresh ? 1 : 0], true);
   }
 }

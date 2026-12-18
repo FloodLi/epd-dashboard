@@ -860,7 +860,7 @@ async alarm()    { /* 检查超时 → 重试或失败 → dispatch() */ }
 9. 等待 BUSY 结束 → 完成
 ```
 
-**流控**：每 `interleavedCount = 50` 个 `writeValueWithoutResponse` 插一个 `writeValueWithResponse`（`html/js/main.js:112-155` 的 `noReplyCount` 逻辑）。
+**流控**：默认逐块 `writeValueWithResponse`（`EPD_INTERLEAVED_COUNT = 0`）；每次 `pushImage` 先重新 `INIT` + `CLEAR(refresh=0)` 清显存，再写黑/红平面 + `REFRESH`。原参考实现「每 50 个无响应写插 1 个带响应写」在只发 50~55 块的月历帧上确认次数过少，固件写事件队列满时会静默丢块导致花屏/旧帧残留，worker 侧不再沿用。
 
 > ⚠️ **iOS Safari 不支持 Web Bluetooth** ⇒ 用 **Bluefy** 浏览器；桌面用 **Chrome / Edge**。
 
@@ -874,7 +874,7 @@ async alarm()    { /* 检查超时 → 重试或失败 → dispatch() */ }
 - **页面**：`public/index.html` + `public/app.js` + `public/style.css` —— 设备台账增删改 / 单块或全部刷新 / 队列与网关状态轮询（5 s）/ 预览 canvas / Web Bluetooth 直推 / 日志面板。
 - **取数**：管理页先请求 `GET /api/weather?alias=<设备别名>`（或 `?city=北京`）拿到归一化 `WeatherVM` JSON（`src/weather/json.ts` 序列化，时间为 epoch ms）；彩云 token 仍只在 Worker 内使用，无 token 或请求失败回退 `src/weather/sample.ts` 示例数据（`source=sample`），前端不感知 token。
 - **同构产物**：`scripts/build-public.mjs` 用 Node 内置 `module.stripTypeScriptTypes`（零依赖）把 `src/render/*`、`src/weather/{types,json}.ts`、`src/ble/*` 转成浏览器 ESM 输出到 `public/js/`，并把相对 import 的 `.ts` 后缀改写为 `.js`。改动这些同构模块后运行 `npm run build:public`；`phase3.test.mjs` 会对比磁盘产物与源文件一致性。
-- **BLE 会话**：`src/ble/session.ts`（`EpdBleSession`）封装 `INIT → 收到 mtu/rle → writeImage(black,'bw') → writeImage(red,'red') → REFRESH`，流控与 `html/js/main.js` 一致（每 50 个无响应写插 1 个带响应写）；`src/ble/commands.ts` 负责 UUID/命令/`epd_config_t`/文本通知解析；`src/ble/compat.ts` 负责 Safari/iOS（Bluefy）提示。
+- **BLE 会话**：`src/ble/session.ts`（`EpdBleSession`）封装 `INIT → 收到 mtu/rle → pushImage()`（重新 `INIT` → `CLEAR` 清显存 → `writeImage(black,'bw')` → `writeImage(red,'red')` → `REFRESH`），默认逐块带响应流控（`interleavedCount=0`）；`src/ble/commands.ts` 负责 UUID/命令/`epd_config_t`/文本通知解析；`src/ble/compat.ts` 负责 Safari/iOS（Bluefy）提示。
 - **直推约束**：只走 `0x10`（5.83" 三色 648×480）双平面协议；页面不提供 `SET_CONFIG (0x90)` / 改 `wakeup_pin` 的入口；`REFRESH` 后无阻塞等待 BUSY 的通道，界面提示等待约 2~3 s 并标注「刷新完成前请不要操作」。
 
 ---

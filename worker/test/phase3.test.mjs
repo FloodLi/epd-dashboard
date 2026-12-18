@@ -219,11 +219,18 @@ function decodeFirmwareWrites(writes) {
   const imageWrites = { black: [], red: [] };
   let refreshCount = 0;
   let initPayload = null;
+  const initCount = writes.filter((w) => w.cmd === EpdCmd.INIT).length;
+  const clears = [];
 
   for (const w of writes) {
     assert.ok(w.totalBytes <= 244, `单次 BLE 写超长: ${w.totalBytes}`);
     if (w.cmd === EpdCmd.INIT) {
       initPayload = [...w.payload];
+      assert.equal(w.withResponse, true);
+      continue;
+    }
+    if (w.cmd === EpdCmd.CLEAR) {
+      clears.push([...w.payload]);
       assert.equal(w.withResponse, true);
       continue;
     }
@@ -254,6 +261,8 @@ function decodeFirmwareWrites(writes) {
 
   return {
     initPayload,
+    initCount,
+    clears,
     refreshCount,
     imageWrites,
     black: new Uint8Array(planeBytes.black),
@@ -293,6 +302,14 @@ test('EpdBleSession：握手 → INIT → MTU/RLE → 黑面 → 红面 → REFR
   const decoded = decodeFirmwareWrites(char.writes);
   assert.deepEqual(decoded.initPayload, [0x10]);
   assert.equal(decoded.refreshCount, 1);
+  // 显式 init 一次 + pushImage 内部重新 INIT 一次；推送前清 RAM（refresh=0，不白屏闪烁）
+  assert.equal(decoded.initCount, 2);
+  assert.deepEqual(decoded.clears, [[0]]);
+  const cmdSeq = char.writes.map((w) => w.cmd);
+  assert.deepEqual(
+    cmdSeq.filter((c) => c !== EpdCmd.WRITE_IMAGE),
+    [EpdCmd.INIT, EpdCmd.INIT, EpdCmd.CLEAR, EpdCmd.REFRESH],
+  );
   assert.deepEqual([...decoded.black], [...planes.black]);
   assert.deepEqual([...decoded.red], [...planes.red]);
 
@@ -303,11 +320,10 @@ test('EpdBleSession：握手 → INIT → MTU/RLE → 黑面 → 红面 → REFR
   assert.ok(blackWrites.every((w) => w.rle), '天气位平面应走 RLE');
   assert.ok(redWrites.every((w) => w.rle), '天气位平面应走 RLE');
 
-  // 流控：每 50 个无响应写插 1 个带响应写（每次 writeImage 重新计数）
+  // 流控：默认逐块带响应确认（interleavedCount=0），避免无响应连发丢块/错位
   for (const list of [blackWrites, redWrites]) {
     for (let i = 0; i < list.length; i++) {
-      const expectedWithResponse = i % 51 === 50;
-      assert.equal(list[i].withResponse, expectedWithResponse, `${list === blackWrites ? 'black' : 'red'} 第 ${i} 块流控`);
+      assert.equal(list[i].withResponse, true, `${list === blackWrites ? 'black' : 'red'} 第 ${i} 块应带响应`);
     }
   }
 
@@ -359,6 +375,28 @@ test('EpdBleSession：不支持 RLE / RLE 不划算时退回原始分块 + 流�
   const d3 = decodeFirmwareWrites(char3.writes);
   assert.ok(char3.writes.every((w) => w.totalBytes <= 52));
   assert.deepEqual([...d3.black], [...lcgBytes(500)]);
+});
+
+test('EpdBleSession：pushImage 可关闭 reinit / 选择 flash 清屏', async () => {
+  const char = new FakeFirmwareChar();
+  const session = new EpdBleSession({ char });
+  await session.init();
+  await session.pushImage(samplePlanes(), { clear: 'flash', reinit: false });
+  const decoded = decodeFirmwareWrites(char.writes);
+  assert.equal(decoded.initCount, 1, 'reinit=false 不应追加 INIT');
+  assert.deepEqual(decoded.clears, [[1]], 'flash 模式 CLEAR 需带 refresh=1');
+  assert.equal(decoded.refreshCount, 1);
+  assert.deepEqual([...decoded.black], [...samplePlanes().black]);
+
+  // clear=false 时不再发 CLEAR；clear() 默认 refresh=1
+  const char2 = new FakeFirmwareChar();
+  const session2 = new EpdBleSession({ char: char2 });
+  await session2.pushImage(samplePlanes(), { clear: false, reinit: false });
+  assert.ok(!char2.writes.some((w) => w.cmd === EpdCmd.CLEAR));
+  await session2.clear();
+  assert.deepEqual([...char2.writes.at(-1).payload], [1]);
+  await session2.clear(false);
+  assert.deepEqual([...char2.writes.at(-1).payload], [0]);
 });
 
 test('EpdBleSession：写失败向上抛出且不阻塞后续写', async () => {

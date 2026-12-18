@@ -151,11 +151,12 @@
         </div>
         <div class="btn-row">
           <button id="btn-ble-disconnect" type="button" disabled>断开</button>
+          <button id="btn-ble-clear" type="button" disabled title="清空屏幕并全刷为白色">清屏（白）</button>
           <button id="btn-ble-push" type="button" class="primary" disabled>③ 推送到屏幕</button>
         </div>
         <p id="ble-conn-state" class="conn-state">未连接</p>
         <p id="push-progress" class="hint"></p>
-        <p class="hint">直推按 0x10（三色 648×480）协议写入黑 / 红位平面并全刷；流程与固件自带上位机一致，刷新完成前请不要操作屏幕。</p>
+        <p class="hint">直推按 0x10（三色 648×480）协议：每次先 INIT 重置驱动并清显存，再逐块确认写入黑 / 红位平面并全刷；「清屏（白）」发送 CLEAR 指令清空显存并全刷为白色。刷新完成前请不要操作屏幕。</p>
       </div>
 
       <div class="preview-wrap">
