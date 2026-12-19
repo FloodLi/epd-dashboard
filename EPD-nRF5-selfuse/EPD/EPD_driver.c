@@ -19,6 +19,10 @@ static uint32_t EPD_BS_PIN = 13;
 static uint32_t EPD_EN_PIN = 0xFF;
 static uint32_t EPD_LED_PIN = 0xFF;
 
+// 当前生效（或配置）的屏幕型号：决定 EPD_GPIO_Uninit() 的断电策略
+static epd_model_t* m_active_model = NULL;
+static epd_model_t* epd_find_model(epd_model_id_t id);
+
 #define SPI_INSTANCE 0                                               /**< SPI instance index. */
 static const nrf_drv_spi_t spi = NRF_DRV_SPI_INSTANCE(SPI_INSTANCE); /**< SPI instance. */
 
@@ -68,6 +72,15 @@ void EPD_GPIO_Load(epd_config_t* cfg) {
     EPD_BS_PIN = cfg->bs_pin;
     EPD_EN_PIN = cfg->en_pin;
     EPD_LED_PIN = cfg->led_pin;
+    m_active_model = epd_find_model((epd_model_id_t)cfg->model_id);
+}
+
+// UC8179 面板（5.83"/7.5" BWR/BW）在 sleep() 进入 DSLP 后必须保持 EN 供电：
+// 若拉低 EN 断电，驱动 IC 输出随 VDD 塌陷，会泄放面板像素电荷，导致画面发灰/分块
+// （IMG_6979/IMG_6980，两次断连顺序调整均无法解决）。保持供电时 DSLP 电流仅约
+// 0.5 µA（数据手册：数字 0.3 + IO 0.1 + DCDC 0.1 µA 典型值），与“拔排线”等效。
+static bool EPD_KeepPanelPower(void) {
+    return m_active_model != NULL && m_active_model->ic == DRV_IC_UC8179 && EPD_EN_PIN != 0xFF;
 }
 
 void EPD_GPIO_Init(void) {
@@ -109,24 +122,49 @@ void EPD_GPIO_Uninit(void) {
 
     EPD_LED_OFF();
 
+    nrf_drv_spi_uninit(&spi);
+
+    if (EPD_KeepPanelPower()) {
+        // UC8179：不切断面板供电（芯片已在 sleep() 中进入 DSLP，输出已释放为浮空）。
+        // 引脚保持静态空闲电平，避免悬空引入漏电/误动作
+        // （数据手册建议 DSLP 下控制线接 0V）：
+        // RST 保持高（拉低会退出 DSLP 并复位芯片）、BS 保持低（4 线 SPI）、
+        // CS 高（未选中）、DC/SCK/MOSI 低；EN 保持强高。
+        pinMode(EPD_EN_PIN, OUTPUT);
+        digitalWrite(EPD_EN_PIN, HIGH);
+        pinMode(EPD_RST_PIN, OUTPUT);
+        digitalWrite(EPD_RST_PIN, HIGH);
+        pinMode(EPD_CS_PIN, OUTPUT);
+        digitalWrite(EPD_CS_PIN, HIGH);
+        pinMode(EPD_DC_PIN, OUTPUT);
+        digitalWrite(EPD_DC_PIN, LOW);
+        pinMode(EPD_MOSI_PIN, OUTPUT);
+        digitalWrite(EPD_MOSI_PIN, LOW);
+        pinMode(EPD_SCLK_PIN, OUTPUT);
+        digitalWrite(EPD_SCLK_PIN, LOW);
+        if (EPD_BS_PIN != 0xFF) {
+            pinMode(EPD_BS_PIN, OUTPUT);
+            digitalWrite(EPD_BS_PIN, LOW);
+        }
+        pinMode(EPD_BUSY_PIN, DEFAULT);
+        if (EPD_LED_PIN != 0xFF) pinMode(EPD_LED_PIN, DEFAULT);
+        return;
+    }
+
     if (EPD_EN_PIN != 0xFF) {
-        // 方案 A：先拉低 EN 断电（RST 保持高、控制线不动作），等效“拔排线”；
-        // 避免在面板仍带电时拉低 RST 将 UC8179 从 DSLP 复位唤醒，导致电荷泄放发灰。
+        // 其它驱动：先拉低 EN 断电（RST 保持高、控制线不动作），
+        // 避免在面板仍带电时拉低 RST 将驱动复位，导致电荷泄放发灰。
         pinMode(EPD_EN_PIN, OUTPUT);
         digitalWrite(EPD_EN_PIN, LOW);
         nrf_delay_ms(2);  // 等面板电源轨/电荷泵跌落
-    }
-
-    nrf_drv_spi_uninit(&spi);
-
-    if (EPD_EN_PIN == 0xFF) {
+    } else {
         // 无 EN 控制脚：保持原行为
         digitalWrite(EPD_DC_PIN, LOW);
         digitalWrite(EPD_CS_PIN, LOW);
         digitalWrite(EPD_RST_PIN, LOW);
     }
 
-    // 控制线恢复默认高阻；有 EN 时不再主动拉低 RST/CS/DC
+    // 控制线恢复默认高阻
     pinMode(EPD_MOSI_PIN, DEFAULT);
     pinMode(EPD_SCLK_PIN, DEFAULT);
     pinMode(EPD_CS_PIN, DEFAULT);
@@ -137,7 +175,7 @@ void EPD_GPIO_Uninit(void) {
     if (EPD_LED_PIN != 0xFF) pinMode(EPD_LED_PIN, DEFAULT);
 
     if (EPD_EN_PIN != 0xFF) {
-        // EN 保持强低，防止板载上拉把面板重新抬电
+        // EN 保持强低，防止板载上拉重新抬电
         pinMode(EPD_EN_PIN, OUTPUT);
         digitalWrite(EPD_EN_PIN, LOW);
     }
@@ -334,14 +372,17 @@ static epd_model_t* epd_models[] = {
     &epd_jd79665_750_bwry, &epd_jd79665_583_bwry,
 };
 
-epd_model_t* epd_init(epd_model_id_t id) {
-    epd_model_t* epd = NULL;
+static epd_model_t* epd_find_model(epd_model_id_t id) {
     for (uint8_t i = 0; i < ARRAY_SIZE(epd_models); i++) {
-        if (epd_models[i]->id == id) {
-            epd = epd_models[i];
-        }
+        if (epd_models[i]->id == id) return epd_models[i];
     }
+    return NULL;
+}
+
+epd_model_t* epd_init(epd_model_id_t id) {
+    epd_model_t* epd = epd_find_model(id);
     if (epd == NULL) epd = epd_models[0];
+    m_active_model = epd;
     epd->drv->init(epd);
     return epd;
 }

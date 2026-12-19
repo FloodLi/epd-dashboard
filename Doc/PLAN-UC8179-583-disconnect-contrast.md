@@ -1,10 +1,10 @@
-# 5.83" 三色 UC8179 断开蓝牙后发灰 — 断电顺序修复计划（方案 A）
+# 5.83" 三色 UC8179 断开蓝牙后发灰 — 根因与修复（DSLP + 保持面板供电）
 
 > 仓库：`FloodLi/EPD-nRF5-selfuse`（分支 `dev`，固件子目录 `EPD-nRF5-selfuse/`）
 > 关联计划：[PLAN.md](./PLAN.md)（Phase 2 P1）、[PLAN-UC8179-583-display-fix.md](./PLAN-UC8179-583-display-fix.md)、[PLAN-Worker.md](./PLAN-Worker.md)
 > 硬件：nRF52811 + UC8179 5.83" 648×480 黑白红（BWR，型号 ID `0x10`，`en_pin` 有效）
 > 计划创建：2026-12-19
-> 状态（2026-12-19）：**方案 A 已合入固件**（`EPD-nRF5-selfuse/EPD/EPD_driver.c` 的 `EPD_GPIO_Uninit()`）；待 CI 构建与真机验证（A-3~A-5）
+> 状态（2026-12-19 更新）：**方案 A（仅调整断电顺序）经真机验证无效**；已改为**方案 C：断连/刷新尾部保持 EN 供电 + 芯片 DSLP + 引脚静态空闲电平**，已合入 `EPD-nRF5-selfuse/EPD/EPD_driver.c`，待 CI 构建与真机验证
 > 约束：**本机不编译固件、不装依赖**（构建在 CI 或另一台 build 机器）
 
 ---
@@ -13,23 +13,15 @@
 
 | # | 实测操作 | 结果 | 推论 |
 |---|---|---|---|
-| 1 | BLE 保持连接，直接拔掉屏幕 FPC 排线取屏 | 图像、对比度保持正常，不发灰 | 单纯切断面板供电不会使黑态变灰；刷新完成时黑度本身足够 |
+| 1 | BLE 保持连接，直接拔掉屏幕 FPC 排线取屏 | 图像、对比度保持正常，不发灰 | 单纯切断面板供电不会使黑态变灰（注意：拔排线时屏幕已不带电但**也不再被驱动**，且此时 MCU 引脚悬空，IC 侧状态不变） |
 | 2 | BLE 断开（排线仍接着） | 屏幕变暗、对比度明显下降（发灰） | 差异来自固件在断连路径上额外执行的命令/引脚动作 |
 | 3 | 模板/位平面/蓝牙数据核对 | 位图仅 0/1/2 三色纯色、无灰阶/抖动，RLE 解码逐字节一致 | 排除渲染、模板、字重、RLE 与 BLE 数据问题 |
 | 4 | 同光照对比同型号右侧屏幕 | 右侧断电后仍深黑；左侧黑字核心亮度显著偏高 | 问题不在环境光，也不能用“三色屏黑度上限”解释 |
-| 5 | **全屏纯黑测试图（Worker「测试全黑」）**：BLE 连接时 / 断开 BLE 后 | 连接时整屏纯黑正常、黑度足够；断开后同一张图沿竖直分界线裂成两块，两侧黑度相差约 20~25 级（IMG_6979，分界线沿面板某一源极列笔直贯穿，**不在画面正中**） | **面板/驱动电压/初始化/LUT/模板均正常**；发灰只发生在断连动作之后，且是面板内部某一分区先泄放——锁定为 `on_disconnect()` 的带电复位/断电时序问题 |
+| 5 | **全屏纯黑测试图**：BLE 连接时 / 断开 BLE 后 | 连接时整屏纯黑正常；断开后同一张图沿竖直分界线裂成两块，两侧黑度相差约 20~25 级（IMG_6979，分界线贯穿高度、**不在画面正中**） | 连接态面板/初始化/LUT/模板均正常；发灰只发生在断连动作之后 |
+| 6 | **方案 A 真机验证（先断 EN 再释放引脚）** | **发灰/分块依旧，未解决**（用户反馈“方案 A 无效，仍发灰”） | 排除“在面板带电时拉低 RST 复位芯片”这一假设 |
+| 7 | 拔排线（不改变 MCU 侧供电/信号，仅让面板离开系统） | 显示正常，保持深黑 | 只要 UC8179 仍由 VDD 供电并停在 DSLP，像素电荷就能保持 |
 
-结论：**问题被限定在 BLE 断开（以及日历/时钟刷新结束）时执行的断电动作**，而不是屏幕本身或模板内容。
-
-### 1.3 全黑隔离测试（2026-12-19，IMG_6979）
-
-- 测试方法：管理页「手动刷屏」→「测试全黑」→ `solidPlanes(648, 480, 'black')`（`black` 平面全 `0x00`、`red` 平面全 `0xFF`，无任何文字/灰阶）经 `EpdBleSession.pushImage()` 完整走 `INIT → CLEAR → 写黑面 → 写红面 → REFRESH`。
-- 结果：
-  - **BLE 保持连接时**：整屏纯黑均匀、黑度足够 → 证明面板 FPL、UC8179 初始化/驱动电压/LUT、Worker 位平面与 BLE 写入链路都能把像素推到深黑，此前怀疑的“初始化电压不足/面板上限”可以排除。
-  - **断开 BLE 后**：同一画面沿一条竖直直线分成两块，分界线贯穿整屏高度、位置固定在面板某一列（实测在面板有效宽度约 6 成处，不是图像正中，也不是光照渐变）；贴分界线两侧各取 100 px 测均值，亮度差约 20~25 级（例如上中部一侧约 59、另一侧约 83，受表面反光影响绝对值和肉眼方向会随角度变化，但阶跃边界始终存在）。照片（`/Users/john/Downloads/IMG_6979.jpg`，4032×3024）对比拉伸后分界线清晰可见。
-  - 图像数据在断开前后未发生任何变化（断开只发生在 BLE 链路层，不会重写显存），因此两块的分界只能来自**面板内部源极驱动/公共电极分区在掉电时的电荷泄放不一致**。
-- 含义：当前断连动作在面板仍带电时先拉低 `RST`，使 UC8179 在 `DSLP` 后被硬件复位、源极/门极输出回到默认态；随后才切断 `EN`、电源轨跌落，各分区通过驱动管泄放残余电荷的速度不同（靠复位驱动输出更强的一侧泄放更快、黑粒子回退更明显），最终形成“一半深/一半浅”的竖直分界。这比“均匀发灰”更进一步指向带电复位，而不是单纯的 `POF/DSLP` 波形。
-- 推论：只要让断连等效“拔排线”（面板不再带电时执行任何复位/控制线动作），两块应当恢复一致深黑；方案 A 正对应这一动作。若 A 之后仍出现分界，则可再排查 EN 断电后是否被周边电路拉回（ESD/上拉）以及 `sleep()` 中 `POF` 的残余驱动，再启用方案 B。
+结论：发灰的根因不是复位时序，而是**断连/刷新结束时把 EN 拉低、切断了 UC8179 的 VDD**。芯片在 `sleep()` 已发 `POF` + `DSLP`，其输出级（源极/栅极/VCOM/边框）被释放为浮空高阻，靠这一浮空态维持像素电荷；一旦 VDD 掉电，输出级与 DCDC 崩溃，浮空高阻不再成立，像素电荷经驱动管泄放，画面变灰或沿面板分块（IMG_6979）。
 
 ### 1.1 断连/刷新尾部实际执行的代码
 
@@ -46,131 +38,81 @@ static void on_disconnect(ble_epd_t* p_epd, ble_evt_t* p_ble_evt) {
 }
 ```
 
-`epd_gui_update()`（日历零点 / 时钟每分钟刷新）末尾同样：
+`epd_gui_update()`（日历零点 / 时钟每分钟刷新）末尾同样先 `sleep()` 再 `EPD_GPIO_Uninit()`。
 
-```c
-    epd->drv->refresh(epd);
-    epd->drv->sleep(epd);
-    nrf_delay_ms(200);  // for sleep
-    EPD_GPIO_Uninit();
-```
+### 1.2 数据手册依据（UC8179c，C0.6）
 
-`EPD/EPD_driver.c` 当前 `EPD_GPIO_Uninit()`（问题所在）：
+- `DSLP(0x07, 0xA5)`：进入深睡，数字/IO/DCDC 仅约 0.5 µA（典型：0.3 + 0.1 + 0.1 µA；最大约 1.1 µA）。**只有 `RST_N` 下降才退出深睡**，因此断连后必须保持 RST 高电平。
+- `POF(0x02)`：让源极/栅极/VCOM/边框输出释放为浮空，寄存器与 SRAM 在 VDD 保持时不丢。
+- 深睡时控制线（CS/DC/SCLK/MOSI/BS）建议接 0V，避免悬空漏电或误动作。
 
-```c
-void EPD_GPIO_Uninit(void) {
-    if (--m_driver_refs > 0) return;
+### 1.3 两次失败尝试与诊断
 
-    EPD_LED_OFF();
-
-    nrf_drv_spi_uninit(&spi);
-
-    digitalWrite(EPD_DC_PIN, LOW);
-    digitalWrite(EPD_CS_PIN, LOW);
-    digitalWrite(EPD_RST_PIN, LOW);          // ← EN 此时仍为 HIGH（面板仍带电）！
-    if (EPD_EN_PIN != 0xFF) digitalWrite(EPD_EN_PIN, LOW);
-
-    // reset pin state
-    pinMode(EPD_MOSI_PIN, DEFAULT);
-    pinMode(EPD_SCLK_PIN, DEFAULT);
-    pinMode(EPD_CS_PIN, DEFAULT);
-    pinMode(EPD_DC_PIN, DEFAULT);
-    pinMode(EPD_RST_PIN, DEFAULT);
-    pinMode(EPD_BUSY_PIN, DEFAULT);
-    pinMode(EPD_BS_PIN, DEFAULT);
-    pinMode(EPD_EN_PIN, DEFAULT);           // ← EN 变高阻，板上上拉可能把面板重新抬回上电状态
-    pinMode(EPD_LED_PIN, DEFAULT);
-}
-```
-
-### 1.2 机理分析（按嫌疑排序）
-
-1. **【主因，已有 IMG_6979 全黑测试坐实】面板仍带电时先拉低 RST，随后才断 EN**：`sleep()` 已发 DSLP 让 UC8179 进入深休眠，但紧接着 `digitalWrite(RST, LOW)` 在 EN 仍为 HIGH（面板供电正常）时给出硬件复位，等于把芯片从深休眠唤醒/复位；随后 EN 才拉低，电源轨跌落期间芯片处于复位/控制线被拉低状态，像素电极电荷经阵列泄放。全屏纯黑连接时均匀深黑、断开后沿面板某列竖直裂成两种黑度，正是“复位后各驱动分区放电路径/速率不同”的典型表现；拔排线实验没有任何复位/命令，像素电极浮空保持深黑，正好形成对照。
-2. **【次因】EN 最后被 `pinMode(DEFAULT)` 释放为高阻**：若底板 EN 有上拉电阻，面板在断电后可能被重新上电或停在半上电区，进一步加速电荷泄放（也增加微小漏电）。
-3. **【次因】`sleep()`（POF）在未完整配置波形寄存器的初始化下可能带残余脉冲**：标准驱动也普遍用 POF，因此排第二；仅当方案 A 仍不足时才考虑方案 B（断连不调用 `sleep()`）。
+- **原始逻辑**：EN 仍为高时拉低 RST → 发灰。假设为“带电复位使芯片退出 DSLP”。
+- **方案 A**：先拉低 EN 断电 → 仍发灰。说明断电本身才是主因，而非复位顺序。
+- **结论**：应让 UC8179 在断连后**留在 DSLP 且 VDD 不变**（等效拔排线但保留供电），而不是断电。
 
 ---
 
 ## 2. 目标与约束
 
-- **目标**：BLE 断开后屏幕保持与断开前相同的黑度/对比度；日历、时钟模式在刷新结束后的自动断电同样不降低对比度。
-- **不增加耗电**：面板仍完全断电（EN 输出低，不保持供电/不进入面板待机），nRF52811 保持现有休眠策略；目标待机电流不高于现状。
-- **最小改动**：只调整 `EPD_GPIO_Uninit()` 的内部断电顺序（并保留 `EN` 强低），不改 `UC81xx.c`、不改初始化寄存器、不改 BLE 协议、不改型号 ID、不改 `sleep()` 调用点。
+- **目标**：BLE 断开、日历/时钟刷新结束后，画面保持与刷新时相同的黑度/对比度，不出现发灰或竖直分块。
+- **保持 BLE 协议、型号 ID、模板、`sleep()` 调用点不变**；不改其它驱动 IC 的断电逻辑。
+- 功耗增量可控：UC8179 DSLP 典型约 0.5 µA（最大约 1.1 µA），nRF52811 休眠策略不变（picture 模式广告超时进 System OFF 时 `PIN_CNF` 为 retained 寄存器，引脚状态保持）。
 
 ---
 
-## 3. 方案 A（最小改动，推荐先试）
+## 3. 最终方案 C（已合入 `EPD/EPD_driver.c`）
 
-### 3.1 新的 `EPD_GPIO_Uninit()` 顺序
+### 3.1 改动点
 
-1. `if (--m_driver_refs > 0) return;`
-2. `EPD_LED_OFF();`
-3. **若配置了 EN（`EPD_EN_PIN != 0xFF`）：先将 EN 拉低断电**。此时 RST 保持高电平（无效态）、DC/CS/SPI 保持空闲，不在面板带电时产生复位脉冲——等效于“拔排线”。
-4. `nrf_delay_ms(2);`（1~5 ms 均可）等待面板电源轨与电荷泵跌落。
-5. `nrf_drv_spi_uninit(&spi);`
-6. **不再主动拉低 RST/CS/DC**；除 EN 外其余引脚 `pinMode(..., DEFAULT)` 恢复默认高阻（MOSI/SCLK/CS/DC/RST/BUSY/BS/LED）。
-7. **EN 保持输出低电平**（`pinMode(EN, OUTPUT); digitalWrite(EN, LOW);`），不释放成高阻，防止板载上拉使面板回弹上电。
-8. 若板子没有 EN 引脚（`EPD_EN_PIN == 0xFF`）：保持原逻辑不变（没有可控电源开关时不做顺序调整，避免控制线悬空带来的不确定性）。
-
-### 3.2 已合入代码（`EPD/EPD_driver.c`，2026-12-19）
+1. 记录当前生效型号：新增 `static epd_model_t* m_active_model`；`EPD_GPIO_Load()` 按 `cfg->model_id` 查表（新增 `epd_find_model()`）设置，`epd_init()` 也同步设置。
+2. 新增判定：
 
 ```c
-void EPD_GPIO_Uninit(void) {
-    if (--m_driver_refs > 0) return;
-
-    EPD_LED_OFF();
-
-    if (EPD_EN_PIN != 0xFF) {
-        // 方案 A：先拉低 EN 断电（RST 保持高、控制线不动作），等效“拔排线”；
-        // 避免在面板仍带电时拉低 RST 将 UC8179 从 DSLP 复位唤醒，导致电荷泄放发灰。
-        pinMode(EPD_EN_PIN, OUTPUT);
-        digitalWrite(EPD_EN_PIN, LOW);
-        nrf_delay_ms(2);  // 等面板电源轨/电荷泵跌落
-    }
-
-    nrf_drv_spi_uninit(&spi);
-
-    if (EPD_EN_PIN == 0xFF) {
-        // 无 EN 控制脚：保持原行为
-        digitalWrite(EPD_DC_PIN, LOW);
-        digitalWrite(EPD_CS_PIN, LOW);
-        digitalWrite(EPD_RST_PIN, LOW);
-    }
-
-    // 控制线恢复默认高阻；有 EN 时不再主动拉低 RST/CS/DC
-    pinMode(EPD_MOSI_PIN, DEFAULT);
-    pinMode(EPD_SCLK_PIN, DEFAULT);
-    pinMode(EPD_CS_PIN, DEFAULT);
-    pinMode(EPD_DC_PIN, DEFAULT);
-    pinMode(EPD_RST_PIN, DEFAULT);
-    pinMode(EPD_BUSY_PIN, DEFAULT);
-    if (EPD_BS_PIN != 0xFF) pinMode(EPD_BS_PIN, DEFAULT);
-    if (EPD_LED_PIN != 0xFF) pinMode(EPD_LED_PIN, DEFAULT);
-
-    if (EPD_EN_PIN != 0xFF) {
-        // EN 保持强低，防止板载上拉把面板重新抬电
-        pinMode(EPD_EN_PIN, OUTPUT);
-        digitalWrite(EPD_EN_PIN, LOW);
-    }
+static bool EPD_KeepPanelPower(void) {
+    return m_active_model != NULL && m_active_model->ic == DRV_IC_UC8179 && EPD_EN_PIN != 0xFF;
 }
 ```
 
-> 说明：相较 §3.2 初稿，合入时补了两处安全处理：EN 首次下拉前显式 `pinMode(EN, OUTPUT)`；`BS`/`LED` 仅在非 `0xFF` 时 `pinMode(..., DEFAULT)`（避免 0xFF 被当作非法引脚下标写寄存器）。无 EN 分支不再对 `0xFF` 调用 `pinMode`。`sleep()` 仍保留在 `on_disconnect()` / `epd_gui_update()` 中，本方案只改 `EPD_GPIO_Uninit()`；重连时 `on_connect()` → `EPD_GPIO_Init()` 会把 EN 重新拉高，`INIT`/刷新流程不变。
+3. `EPD_GPIO_Uninit()`：先 `EPD_LED_OFF()`、`nrf_drv_spi_uninit(&spi)`；若 `EPD_KeepPanelPower()` 为真，**不切断 EN**，而是把引脚固定在静态空闲电平后返回：
 
-### 3.3 调用点影响核对
+```c
+if (EPD_KeepPanelPower()) {
+    // UC8179：保持面板供电（芯片已在 sleep() 中进入 DSLP，输出已释放为浮空）。
+    // 引脚静态空闲电平：RST 高（拉低会退出 DSLP 并复位）、BS 低（4 线 SPI）、
+    // CS 高（未选中）、DC/SCLK/MOSI 低；EN 保持强高。
+    pinMode(EPD_EN_PIN, OUTPUT);   digitalWrite(EPD_EN_PIN, HIGH);
+    pinMode(EPD_RST_PIN, OUTPUT);  digitalWrite(EPD_RST_PIN, HIGH);
+    pinMode(EPD_CS_PIN, OUTPUT);   digitalWrite(EPD_CS_PIN, HIGH);
+    pinMode(EPD_DC_PIN, OUTPUT);   digitalWrite(EPD_DC_PIN, LOW);
+    pinMode(EPD_MOSI_PIN, OUTPUT); digitalWrite(EPD_MOSI_PIN, LOW);
+    pinMode(EPD_SCLK_PIN, OUTPUT); digitalWrite(EPD_SCLK_PIN, LOW);
+    if (EPD_BS_PIN != 0xFF) { pinMode(EPD_BS_PIN, OUTPUT); digitalWrite(EPD_BS_PIN, LOW); }
+    pinMode(EPD_BUSY_PIN, DEFAULT);
+    if (EPD_LED_PIN != 0xFF) pinMode(EPD_LED_PIN, DEFAULT);
+    return;
+}
+```
 
-| 调用点 | 位置 | 方案 A 下行为 |
+4. 其它驱动（UC8159/UC8176/JD79665/JD79668/SSD16xx 等）以及无 EN 的板子：仍沿用方案 A / 原逻辑（有 EN 先断电再释放引脚，EN 保持输出低；无 EN 先拉低 DC/CS/RST 再 `DEFAULT`）。
+
+### 3.2 调用点影响核对
+
+| 调用点 | 位置 | 方案 C 下行为 |
 |---|---|---|
-| `on_disconnect()` 断连 | `EPD_service.c:103-111` | `sleep()` → 新 Uninit（先断 EN，再释放引脚，EN 保持低） |
-| `epd_gui_update()` 末尾 | `EPD_service.c:58-86` | 刷新+`sleep()` → 新 Uninit；解决日历/时钟刷新后同样变灰 |
-| 配置擦除/重载流程 | `EPD_service.c:151-153` | `Uninit`（先断 EN）→ `EPD_GPIO_Load` → `EPD_GPIO_Init`（重新拉高 EN 并初始化 SPI）；不影响重载配置 |
-| `nrf_drv_spi_uninit` 之后 | `EPD_driver.h` / 旧逻辑 | 新增 `nrf_delay_ms(2)` 只在断电后等待，不影响 SPI 事务 |
+| `on_disconnect()` 断连 | `EPD_service.c` | `sleep()`（DSLP）→ 方案 C：保持 EN 高、RST 高、CS 高、其余低，画面保持 |
+| `epd_gui_update()` 末尾 | `EPD_service.c` | 刷新 + `sleep()` → 方案 C；日历/时钟刷新后同样保持 |
+| 配置擦除/重载流程 | `EPD_service.c` | `Uninit`（保持供电）→ `EPD_GPIO_Load` → `EPD_GPIO_Init`（重新配置 SPI，EN/RST 仍高）；不影响重载配置 |
+| 重连/再次刷新 | `on_connect()` / `EPD_GPIO_Init()` | SPI 重新初始化（`nrfx_spi_init` 会重配 MOSI/SCK/CS 方向与电平），RST 已高，后续 `INIT` 正常 |
 
-### 3.4 功耗分析
+> 固件 SDK 核对：`nrf_drv_spi_init` → `nrfx_spi_init` 会调用 `nrf_gpio_cfg_output(mosi)`、SCK 复用、SS 引脚置高，因此方案 C 中保持的 CS 高/MOSI 低/SCK 低与重新初始化兼容。
 
-- 面板：EN 输出低 → 电源完全切断，比现状（EN 最后变高阻、可能被上拉微导通）功耗持平或更低。
-- MCU：EN 推挽输出低，静态电流可忽略；LED 已 `EPD_LED_OFF()`；SPI 已 `nrf_drv_spi_uninit()`；未增加保持供电或定时唤醒。
-- 时间：新增 2 ms 延时远小于原有 `nrf_delay_ms(200)`，不影响功耗与体验。
+### 3.3 功耗分析
+
+- 面板：VDD 保持（EN 高），UC8179 处于 DSLP，典型约 0.5 µA、最大约 1.1 µA（不含面板本体漏电；该增量相对 nRF52811 休眠电流很小）。
+- MCU：EN/RST/CS/DC/MOSI/SCLK 为推挽输出固定电平，无开关；SPI 已反初始化；LED 熄灭。
+- 与方案 A 相比唯一代价就是这约 0.5–1.1 µA 的 DSLP 静态电流，换来画面不发灰。
 
 ---
 
@@ -178,15 +120,12 @@ void EPD_GPIO_Uninit(void) {
 
 ### 4.1 必做用例
 
-- **A1 断连前后对比度**：BLE 连接 → 推送「测试全黑」或同一张月历/天气 → 记录屏幕黑度（同机位拍照）→ 断开 BLE（或关闭 esp32c3）→ 再拍同一位置。通过标准：断连后不再出现 IMG_6979 的竖直分界/两块黑度差，黑度与断开前一致。
-- **A2 日历/时钟自动断电**：设为 `MODE_CALENDAR` / `MODE_CLOCK`，等待一次刷新完成后的自动 `sleep + Uninit`（或强制触发），确认画面不发灰。
-- **A3 重连恢复**：断开后重新连接 → `EPD_GPIO_Init` 拉高 EN → `INIT` + 推送/刷新正常，无花屏、无残余旧帧。
-- **A4 功耗不增加**：测量 nRF52811 休眠电流（面板连接、EN 低），与修改前基线对比，应相等或略低；确认 EN 实测为低电平（不被上拉回弹）。
-- **A5 回归**：清屏（白）、全屏纯黑测试图（Worker 管理页「测试全黑」）、全屏红/白、`CFG_ERASE`/引脚重载、OTA/DFU 升级流程正常。
-
-### 4.2 失败后的备选（方案 B，暂不实施）
-
-若 A1 后仍出现竖直分界/发灰（说明 `sleep()` 的 POF/DSLP 残余脉冲或 EN 断电后的回流是原因），再改为：`on_disconnect()` / `epd_gui_update()` 去掉 `drv->sleep()`，直接按新顺序拉低 EN 断电（等效拔排线，且省去 200 ms 延时，功耗更低）。方案 B 需另行确认后再改。
+- **A1 断连前后对比度**：BLE 连接 → 推送「测试全黑」或同一张月历 → 同机位拍照 → 断开 BLE → 再拍。通过标准：无 IMG_6979 的竖直分界/两块黑度差，黑度与断开前一致。
+- **A2 日历/时钟自动断电**：`MODE_CALENDAR` / `MODE_CLOCK` 刷新结束后保持不发灰。
+- **A3 重连恢复**：断开后重连 → `INIT` + 推送/刷新正常，无花屏、无残余旧帧。
+- **A4 功耗**：测量断连后休眠电流，确认相对旧基线增加约 µA 级（DSLP），无异常漏电。
+- **A5 回归**：清屏（白）、全屏纯黑、全屏红/白、`CFG_ERASE`/引脚重载、OTA/DFU 升级流程正常。
+- **A6 颜色回归（本次同时修复）**：清屏显示白色、全黑测试显示黑色、日历白底黑字红点缀（见 `PLAN-UC8179-583-display-fix.md` 的 CDI 极性修复）。
 
 ---
 
@@ -196,19 +135,19 @@ void EPD_GPIO_Uninit(void) {
 
 | 任务 | 内容 | 状态 | 备注 |
 |---|---|---|---|
-| P-1 | 记录现象、拔排线对照实验与照片/亮度分析 | ✅ | 2026-12-19 完成；锁定断连断电顺序问题 |
-| P-2 | 全屏纯黑隔离测试（Worker「测试全黑」，IMG_6979） | ✅ | 2026-12-19 完成：连接态全黑正常；断开后竖直分界两块（差 20~25 级），锁定带电复位泄放 |
-| A-1 | 编写并评审方案 A 计划文档（本文件） | ✅ | 2026-12-19 |
-| A-2 | 修改 `EPD-nRF5-selfuse/EPD/EPD_driver.c` 的 `EPD_GPIO_Uninit()` | ✅ | 2026-12-19 已合入：先断 EN（延时 2ms）→ 不拉低 RST/CS/DC → 控制线 DEFAULT → EN 保持输出低；无 EN 保持原逻辑；同步 `EPD/AGENTS.md` |
-| A-3 | 通过 GitHub Actions 手动触发固件构建，产出 `*-full.hex` / `*-ota.zip` | ⬜ | 需在 CI 或另一台 build 机器编译，本机不 build |
-| A-4 | 烧录/OTA 到 P1 真机，按 §4.1 拍照对比与测功耗 | ⬜ | A1~A4 |
-| A-5 | 回归测试（清屏、测试全黑、红白、重载配置、OTA） | ⬜ | A5 |
-| B-1 | （可选，仅当 A 不足）断连不调用 `sleep()`，直接按新顺序断电 | ⬜ | 需再次确认 |
+| P-1 | 记录现象、拔排线对照实验与照片/亮度分析 | ✅ | 2026-12-19；锁定断连动作问题 |
+| P-2 | 全屏纯黑隔离测试（IMG_6979） | ✅ | 连接态正常；断开后竖直分块 |
+| A-1 | 方案 A：仅调整 `EPD_GPIO_Uninit()` 断电顺序 | ✅ | 已合入并真机验证：**无效**，发灰依旧 |
+| C-1 | 根因重新定位：VDD 掉电导致输出级崩溃 | ✅ | 数据手册 + 拔排线对照 + 方案 A 排除复位假设 |
+| C-2 | 方案 C：UC8179 断连保持 EN 高 + DSLP + 引脚静态空闲电平 | ✅ | 2026-12-19 已合入 `EPD_driver.c`（`EPD_KeepPanelPower`/`epd_find_model`/`m_active_model`） |
+| C-3 | 通过 GitHub Actions 手动触发固件构建，产出 `*-full.hex` / `*-ota.zip` | ⬜ | 本机不 build |
+| C-4 | 烧录/OTA 到 P1 真机，按 §4.1 验证（A1~A4） | ⬜ | |
+| C-5 | 回归测试（清屏、全黑、红白、重载配置、OTA、颜色回归 A6） | ⬜ | |
 
 ---
 
 ## 6. 风险、回滚与待确认
 
-- **风险**：EN 先断后控制线悬空，若模块 RST/CS 无上拉可能浮空，但此时 EN 已低、面板无电，控制器无效；重连时 `EPD_GPIO_Init()` 会重新配置所有引脚并把 RST 拉高，不影响后续初始化。为控制风险，无 EN 的板子保持原行为。
-- **回滚**：仅回退 `EPD_GPIO_Uninit()` 一个函数即可恢复现状；不改协议、型号 ID、模板与 Worker 代码。
-- **待办**：A-3~A-5 需用户 commit/push 后通过 GitHub Actions 手动触发固件构建，并烧录 P1 真机验证；若 A1 仍出现分界/发灰，再评估方案 B（需另行确认）。
+- **风险**：保持 EN 供电后，若面板或转接板在 EN 为高时有其它漏电路径，待机电流可能高于 DSLP 典型值；需 A4 实测。若实测电流不可接受，可再评估硬件上 EN 与 VDD 分离/低功耗开关（软件无法兼顾“保持画面”与“完全断电”）。
+- **回滚**：回退 `EPD_driver.c` 中 `EPD_KeepPanelPower()` 分支与 `m_active_model` 相关改动即可恢复方案 A；不改协议、型号 ID、模板与 Worker 代码。
+- **待办**：C-3~C-5 需用户 commit/push 后经 GitHub Actions 手动触发固件构建并烧录真机验证。

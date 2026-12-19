@@ -22,6 +22,19 @@ int8_t UC81xx_ReadTemp(epd_model_t* epd) {
     return (int8_t)EPD_ReadByte();
 }
 
+// 逐块取反后写入（不经改写调用方缓冲），用于 UC8179 V2 初始化下的红面 DTM2。
+static void UC81xx_WriteDataInvert(const uint8_t* data, uint16_t len) {
+    uint8_t buf[64];
+    uint16_t pos = 0;
+    while (pos < len) {
+        uint16_t n = len - pos;
+        if (n > sizeof(buf)) n = sizeof(buf);
+        for (uint16_t i = 0; i < n; i++) buf[i] = (uint8_t)~data[pos + i];
+        EPD_WriteData(buf, (uint8_t)n);
+        pos += n;
+    }
+}
+
 static void UC81xx_SetWindow(epd_model_t* epd, uint16_t x, uint16_t y, uint16_t w, uint16_t h) {
     switch (epd->ic) {
         case DRV_IC_JD79668:
@@ -59,14 +72,19 @@ void UC81xx_Init(epd_model_t* epd) {
     if (epd->ic == DRV_IC_UC8179) {
         // 官方 V2 初始化（Waveshare 5.83" e-Paper (B) V2，UC8179）：
         // PWR=07 07 3F 3F (VGH/VGL=±20V, VDH/VDL=±15V) → PON/等 BUSY →
-        // PSR (BWR 0x0F / BW 0x1F) → TRES → 0x15 DUSPI=00 → CDI (BWR 11 07 / BW 10 07) → TCON=22。
+        // PSR (BWR 0x0F / BW 0x1F) → TRES → 0x15 DUSPI=00 → CDI → TCON=22。
         // PON 位于 PSR/TRES/CDI 之前，故单独处理并直接返回，避免末尾重复 PON。
+        // CDI 首字节含 DDX[1:0] 数据极性：V2 官方值 DDX=01 时红面 DTM2 高有效
+        // （0=无红、1=红；Waveshare 官方 Display 对红面数据取反、Clear 写 0x00）。
+        // 本固件/BLE 协议的红面缓冲沿用旧语义（0=红、1=无红），故在写入 DTM2 的
+        // 所有路径（WriteImage / WriteRam / Clear）对 UC8179 BWR 做按位取反。
+        // BW（KW 模式）用 0x21（DDX=01），数据 1=白 保持原样。
         EPD_Write(UC81xx_PWR, 0x07, 0x07, 0x3F, 0x3F);
         UC81xx_PowerOn(epd);
         EPD_Write(UC81xx_PSR, epd->color == COLOR_BWR ? 0x0F : 0x1F);
         EPD_Write(UC81xx_TRES, epd->width >> 8, epd->width & 0xff, epd->height >> 8, epd->height & 0xff);
         EPD_Write(UC81xx_DUSPI, 0x00);
-        EPD_Write(UC81xx_CDI, epd->color == COLOR_BWR ? 0x11 : 0x10, 0x07);
+        EPD_Write(UC81xx_CDI, epd->color == COLOR_BWR ? 0x11 : 0x21, 0x07);
         EPD_Write(UC81xx_TCON, 0x22);
         UC81xx_SetWindow(epd, 0, 0, epd->width, epd->height);
         return;
@@ -150,7 +168,10 @@ void UC81xx_Clear(epd_model_t* epd, bool refresh) {
             break;
         default:
             EPD_FillRAM(UC81xx_DTM1, 0xFF, wb * epd->height);
-            EPD_FillRAM(UC81xx_DTM2, 0xFF, wb * epd->height);
+            if (epd->ic == DRV_IC_UC8179 && epd->color == COLOR_BWR)
+                EPD_FillRAM(UC81xx_DTM2, 0x00, wb * epd->height);  // DDX=01：红面 0x00 = 白
+            else
+                EPD_FillRAM(UC81xx_DTM2, 0xFF, wb * epd->height);
             break;
     }
     if (refresh) UC81xx_Refresh(epd);
@@ -172,12 +193,15 @@ void UC8176_WriteImage(epd_model_t* epd, uint8_t* black, uint8_t* color, uint16_
         }
     }
     EPD_WriteCmd(UC81xx_DTM2);
+    bool invert_red = (epd->ic == DRV_IC_UC8179 && epd->color == COLOR_BWR);
     for (uint16_t i = 0; i < h; i++) {
         for (uint16_t j = 0; j < w / 8; j++) {
-            if (epd->color == COLOR_BWR)
-                EPD_WriteByte(color ? color[j + i * wb] : 0xFF);
-            else
+            if (epd->color == COLOR_BWR) {
+                uint8_t v = color ? color[j + i * wb] : 0xFF;
+                EPD_WriteByte(invert_red ? (uint8_t)~v : v);
+            } else {
                 EPD_WriteByte(black[j + i * wb]);
+            }
         }
     }
     EPD_WriteCmd(UC81xx_PTOUT);  // partial out
@@ -280,7 +304,10 @@ void UC81xx_WriteRam(epd_model_t* epd, bool begin, bool black, uint8_t* data, ui
                 else
                     EPD_WriteCmd(UC81xx_DTM2);
             }
-            EPD_WriteData(data, len);
+            if (epd->ic == DRV_IC_UC8179 && epd->color == COLOR_BWR && !black)
+                UC81xx_WriteDataInvert(data, len);  // DDX=01：红面数据取反
+            else
+                EPD_WriteData(data, len);
             break;
     }
 }

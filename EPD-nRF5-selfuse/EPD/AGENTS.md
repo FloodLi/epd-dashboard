@@ -109,11 +109,17 @@ typedef struct epd_driver {
 - **SPI 参数**：`NRF_DRV_SPI_DEFAULT_CONFIG` → 4 MHz / mode 0 / MSB first。墨水屏手册一般都能吃，
   但如果某块屏时序异常，先查这里。
 - **电源/模式脚**：`BS`（DCDC 使能）拉低；`EN`（屏供电）拉高；`0xFF` 表示该脚不存在。
-  - `EPD_GPIO_Init()`：配置为 `OUTPUT` 并拉高；`EPD_GPIO_Uninit()` 的断电顺序（方案 A，2026-12-19）：
-    有 EN 时**先拉低 EN 断电**（RST 保持高、不主动拉低 CS/DC），`nrf_delay_ms(2)` 等电源轨跌落后
-    `nrf_drv_spi_uninit()`，再把 MOSI/SCLK/CS/DC/RST/BUSY/BS/LED 恢复 `DEFAULT`，**EN 保持 `OUTPUT` 低电平**
-    （防止板载上拉把面板重新抬电）；无 EN（`0xFF`）时保持旧顺序（先拉低 DC/CS/RST，再把引脚 `DEFAULT`）。
-    不要在 EN 仍为高时拉低 RST：UC8179 在 `sleep()`（`DSLP`）后会因硬件复位退出深睡，导致面板电荷泄放、断连后发灰。
+  - `EPD_GPIO_Init()`：配置为 `OUTPUT` 并拉高。
+  - `EPD_GPIO_Uninit()` 断电策略（2026-12-19 方案 C，`EPD_KeepPanelPower()`）：
+    - **UC8179 且有 EN**：**不切断 EN**（保持强高、面板 VDD 不掉电）。芯片已在 `sleep()` 进入 DSLP，
+      输出浮空，靠 VDD 维持像素电荷；引脚固定在静态空闲电平避免漏电：
+      `EN=HIGH`、`RST=HIGH`（**拉低会退出 DSLP 并复位**）、`CS=HIGH`（未选中）、`DC=低`、`MOSI=低`、`SCLK=低`、
+      `BS=低`（非 0xFF 时）、`BUSY/LED=DEFAULT`。实测拉低 EN 断电或带电复位都会导致断连后发灰/竖直分块
+      （IMG_6979/IMG_6980）；DSLP 电流典型约 0.5 µA。
+    - **其它驱动**（UC8159/UC8176/JD79665/JD79668/SSD16xx 等）或 UC8179 无 EN：有 EN 时先拉低 EN 断电、
+      `nrf_delay_ms(2)` 后 `nrf_drv_spi_uninit()`，再释放控制线 `DEFAULT`，`EN` 保持 `OUTPUT` 低；无 EN 时维持
+      旧顺序（先拉低 DC/CS/RST 再 `DEFAULT`）。
+  - 当前生效型号由 `EPD_GPIO_Load()` / `epd_init()` 写入 `m_active_model`，供 `EPD_GPIO_Uninit()` 判定。
   - `pinMode(..., DEFAULT)` 对 `0xFF` 是非法引脚：`EPD_GPIO_Uninit()` 已对 `EN`/`BS`/`LED` 做 `!= 0xFF` 保护，
     新配置也不要把 `0xFF` 留给这些脚。
 
@@ -141,8 +147,16 @@ UC8159 的 4bpp 打包在 `UC8159_SendPixel()`：每字节两个像素，`0x04`=
 **UC8179 初始化（`DRV_IC_UC8179`，`UC81xx_Init()` 独立分支，2026-12-19）**：按官方 V2 时序
 （Waveshare 5.83" e-Paper (B) V2）—— `PWR(0x01)=07 07 3F 3F` → `PON(0x04)` + 等 BUSY →
 `PSR(0x00)`（BWR `0x0F` / BW `0x1F`）→ `TRES(0x61)`（按 `width/height` 大端）→
-`DUSPI(0x15)=0x00` → `CDI(0x50)`（BWR `11 07` / BW `10 07`，**2 字节**）→ `TCON(0x60)=0x22`。
+`DUSPI(0x15)=0x00` → `CDI(0x50)`（BWR `11 07` / BW `21 07`，**2 字节**）→ `TCON(0x60)=0x22`。
 注意 `PON` 在 PSR/TRES/CDI 之前，不能沿用默认分支“末尾统一 PON”的顺序；`CDI` 不能写成单字节。
+
+**UC8179 红面极性（关键，防止清屏/全红变白/全红）**：V2 的 `CDI` 首字节 DDX[1:0]=01 时，BWR 的
+DTM2 高有效（`0=无红、1=红`）；而本固件/BLE 协议红面缓冲沿用旧语义（`0=红、1=无红`，Worker
+`planesToRgba`：白 `black=1,red=1`、黑 `black=0,red=1`、红 `black=0,red=0`，`GFX_drawPixel` 同理）。
+因此对 `DRV_IC_UC8179 && COLOR_BWR` 在写 DTM2 的所有路径按位取反：
+`UC81xx_Clear()` 填 `0x00`；`UC8176_WriteImage()` 红面字节 `~v`（NULL 先按 `0xFF`）；
+`UC81xx_WriteRam(!black)` 用 `UC81xx_WriteDataInvert()` 分块取反。黑面、BW（KW 模式 `CDI=21 07`，1=白）
+及其它 IC 路径不动。不要直接改回 `CDI=0x77`（PSR 仍 0x0F）或去掉取反，否则会重现 IMG_6980 全红。
 
 ---
 
