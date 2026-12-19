@@ -102,6 +102,11 @@ node_modules/
 !tools/bootloader/*.hex
 !tools/bin/*.exe
 !tools/*.bat
+# The firmware lives under EPD-nRF5-selfuse/ in this workspace repo, so the
+# firmware-side exceptions above need the same prefix or CI will miss the
+# SoftDevice / bootloader hex files (ci_package.sh needs both).
+!EPD-nRF5-selfuse/SDK/17.1.0_ddde560/components/softdevice/s112/hex/s112_nrf52_7.3.0_softdevice.hex
+!EPD-nRF5-selfuse/tools/bootloader/bl_nrf52811_xxaa_s112.hex
 RTE_Components.h
 EventRecorderStub.scvd
 JLinkLog.txt
