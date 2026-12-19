@@ -26,6 +26,7 @@ enum {
     UC81xx_DSP = 0x11,    // Data Stop
     UC81xx_DRF = 0x12,    // Display Refresh
     UC81xx_DTM2 = 0x13,   // Display Start transmission 2
+    UC81xx_DUSPI = 0x15,  // Dual SPI mode (UC8179)
     UC81xx_LUTC = 0x20,   // VCOM LUT (LUTC)
     UC81xx_LUTWW = 0x21,  // W2W LUT (LUTWW)
     UC81xx_LUTBW = 0x22,  // B2W LUT (LUTBW / LUTR)

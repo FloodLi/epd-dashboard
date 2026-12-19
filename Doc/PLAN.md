@@ -118,6 +118,7 @@
 ### Phase 2 — P1 5.83" UC8179 648×480（验证既有支持）
 > ⚠️ 真机已验证：**日历/时钟模式只显示上部约 10 cm、下部空白**，而清屏与图片模式正常。
 > 修复任务与进度跟踪见独立文档 **[PLAN-UC8179-583-display-fix.md](./PLAN-UC8179-583-display-fix.md)**（同目录、仓库外）。
+> 2026-12-19 固件已更新（待 CI 构建 + 上机验证）：① `UC8179` 按官方 V2 补齐初始化（PWR/TRES/0x15/CDI 2B/TCON）；② 断连断电采用方案 A（`EPD_GPIO_Uninit()` 先断 EN），见 [PLAN-UC8179-583-disconnect-contrast.md](./PLAN-UC8179-583-disconnect-contrast.md)。
 - [ ] P2-1 上机验证 id `0x10`/`0x11` 全刷、三色/黑白显示、休眠、温度读取。
 - [ ] P2-2 记录 pin 映射与板卡信息到 `docs/devices.md`。
 - [ ] P2-3 修复日历/时钟分页渲染只显示上半屏的问题（详见上述修复计划文档）。

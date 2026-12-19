@@ -55,6 +55,23 @@ void UC81xx_Refresh(epd_model_t* epd) {
 
 void UC81xx_Init(epd_model_t* epd) {
     EPD_Reset(true, 50);
+
+    if (epd->ic == DRV_IC_UC8179) {
+        // 官方 V2 初始化（Waveshare 5.83" e-Paper (B) V2，UC8179）：
+        // PWR=07 07 3F 3F (VGH/VGL=±20V, VDH/VDL=±15V) → PON/等 BUSY →
+        // PSR (BWR 0x0F / BW 0x1F) → TRES → 0x15 DUSPI=00 → CDI (BWR 11 07 / BW 10 07) → TCON=22。
+        // PON 位于 PSR/TRES/CDI 之前，故单独处理并直接返回，避免末尾重复 PON。
+        EPD_Write(UC81xx_PWR, 0x07, 0x07, 0x3F, 0x3F);
+        UC81xx_PowerOn(epd);
+        EPD_Write(UC81xx_PSR, epd->color == COLOR_BWR ? 0x0F : 0x1F);
+        EPD_Write(UC81xx_TRES, epd->width >> 8, epd->width & 0xff, epd->height >> 8, epd->height & 0xff);
+        EPD_Write(UC81xx_DUSPI, 0x00);
+        EPD_Write(UC81xx_CDI, epd->color == COLOR_BWR ? 0x11 : 0x10, 0x07);
+        EPD_Write(UC81xx_TCON, 0x22);
+        UC81xx_SetWindow(epd, 0, 0, epd->width, epd->height);
+        return;
+    }
+
     switch (epd->ic) {
         case DRV_IC_UC8159:
             EPD_Write(UC81xx_PWR, 0x37, 0x00);

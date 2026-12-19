@@ -137,6 +137,12 @@
 | E4 | 清屏/图片/休眠/OTA 回归 | ⬜ | |
 | E5 | 内存占用复核 | ⬜ | |
 
+**追加（2026-12-19，固件已改、待 CI 构建 + 上机验证）**：
+- `UC81xx_Init()` 新增 `DRV_IC_UC8179` 独立分支，按官方 V2（Waveshare 5.83" e-Paper (B) V2）初始化：
+  `PWR=07 07 3F 3F` → `PON`/等 BUSY → `PSR`（BWR `0F` / BW `1F`）→ `TRES` → `0x15=00` → `CDI`（BWR `11 07` / BW `10 07`，两字节）→ `TCON=22`；并在 `EPD_driver.h` 增加 `UC81xx_DUSPI = 0x15`。此前 UC8179 走 default 只发 `PSR` 与单字节 `CDI=77`，缺驱动电压/分辨率/时序配置。
+- 同批按 `PLAN-UC8179-583-disconnect-contrast.md` 方案 A 修改 `EPD_GPIO_Uninit()` 断电顺序（先断 EN，不主动拉低 RST/CS/DC，EN 保持强低），修复断连/刷新尾部发灰。
+- 两项均不改型号 ID、BLE 协议与模板；上机后回归 §3 Phase E（整屏日历/时钟、三色、清屏、图片、休眠、OTA）。
+
 **总体进度：0 / 17 任务完成**
 
 ---

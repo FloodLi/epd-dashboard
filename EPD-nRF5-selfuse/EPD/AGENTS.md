@@ -109,12 +109,13 @@ typedef struct epd_driver {
 - **SPI 参数**：`NRF_DRV_SPI_DEFAULT_CONFIG` → 4 MHz / mode 0 / MSB first。墨水屏手册一般都能吃，
   但如果某块屏时序异常，先查这里。
 - **电源/模式脚**：`BS`（DCDC 使能）拉低；`EN`（屏供电）拉高；`0xFF` 表示该脚不存在。
-  `EPD_GPIO_Uninit()` 会把所有脚恢复 `DEFAULT`（断开输入、关上下拉），进入低功耗前提。
-
-> ⚠️ 已知隐患：`EPD_GPIO_Uninit()` 对 `EPD_EN_PIN` / `EPD_LED_PIN` 也无条件调 `pinMode(..., DEFAULT)`。
-> 若配置里是 `0xFF`，nRF52811（`GPIO_COUNT==1`）会把 255 直接当 `P0->PIN_CNF` 下标 —— 断言未启用时
-> 就是越界写。当前默认配置不会触发（52811 默认 en=0x07、led=0x12），但**新配置不要留 0xFF 给这两脚**
-> 而不加判断。
+  - `EPD_GPIO_Init()`：配置为 `OUTPUT` 并拉高；`EPD_GPIO_Uninit()` 的断电顺序（方案 A，2026-12-19）：
+    有 EN 时**先拉低 EN 断电**（RST 保持高、不主动拉低 CS/DC），`nrf_delay_ms(2)` 等电源轨跌落后
+    `nrf_drv_spi_uninit()`，再把 MOSI/SCLK/CS/DC/RST/BUSY/BS/LED 恢复 `DEFAULT`，**EN 保持 `OUTPUT` 低电平**
+    （防止板载上拉把面板重新抬电）；无 EN（`0xFF`）时保持旧顺序（先拉低 DC/CS/RST，再把引脚 `DEFAULT`）。
+    不要在 EN 仍为高时拉低 RST：UC8179 在 `sleep()`（`DSLP`）后会因硬件复位退出深睡，导致面板电荷泄放、断连后发灰。
+  - `pinMode(..., DEFAULT)` 对 `0xFF` 是非法引脚：`EPD_GPIO_Uninit()` 已对 `EN`/`BS`/`LED` 做 `!= 0xFF` 保护，
+    新配置也不要把 `0xFF` 留给这些脚。
 
 - **电压采集**：`EPD_ReadVoltage()` 用 SAADC 内部 VDD 通道，返回 `raw * 3600 / 1024`（10bit 满量程
   映射到 3.6V），单位 mV。换芯片时注意 SAADC（S112）与旧 ADC（nRF51）两条 `#if defined(S112)` 分支。
@@ -136,6 +137,12 @@ typedef struct epd_driver {
 
 UC8159 的 4bpp 打包在 `UC8159_SendPixel()`：每字节两个像素，`0x04`=红 `0x00`=黑 `0x03`=白。
 前端 `convertUC8159()` 做的是同一件事 —— **两边必须同步改**，否则 UC8159 系列图会花。
+
+**UC8179 初始化（`DRV_IC_UC8179`，`UC81xx_Init()` 独立分支，2026-12-19）**：按官方 V2 时序
+（Waveshare 5.83" e-Paper (B) V2）—— `PWR(0x01)=07 07 3F 3F` → `PON(0x04)` + 等 BUSY →
+`PSR(0x00)`（BWR `0x0F` / BW `0x1F`）→ `TRES(0x61)`（按 `width/height` 大端）→
+`DUSPI(0x15)=0x00` → `CDI(0x50)`（BWR `11 07` / BW `10 07`，**2 字节**）→ `TCON(0x60)=0x22`。
+注意 `PON` 在 PSR/TRES/CDI 之前，不能沿用默认分支“末尾统一 PON”的顺序；`CDI` 不能写成单字节。
 
 ---
 

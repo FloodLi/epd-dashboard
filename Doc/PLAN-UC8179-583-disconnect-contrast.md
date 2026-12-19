@@ -4,7 +4,8 @@
 > 关联计划：[PLAN.md](./PLAN.md)（Phase 2 P1）、[PLAN-UC8179-583-display-fix.md](./PLAN-UC8179-583-display-fix.md)、[PLAN-Worker.md](./PLAN-Worker.md)
 > 硬件：nRF52811 + UC8179 5.83" 648×480 黑白红（BWR，型号 ID `0x10`，`en_pin` 有效）
 > 计划创建：2026-12-19
-> 约束：**本机不编译固件、不装依赖**（构建在 CI 或另一台 build 机器）；改固件代码前先与用户确认
+> 状态（2026-12-19）：**方案 A 已合入固件**（`EPD-nRF5-selfuse/EPD/EPD_driver.c` 的 `EPD_GPIO_Uninit()`）；待 CI 构建与真机验证（A-3~A-5）
+> 约束：**本机不编译固件、不装依赖**（构建在 CI 或另一台 build 机器）
 
 ---
 
@@ -111,7 +112,7 @@ void EPD_GPIO_Uninit(void) {
 7. **EN 保持输出低电平**（`pinMode(EN, OUTPUT); digitalWrite(EN, LOW);`），不释放成高阻，防止板载上拉使面板回弹上电。
 8. 若板子没有 EN 引脚（`EPD_EN_PIN == 0xFF`）：保持原逻辑不变（没有可控电源开关时不做顺序调整，避免控制线悬空带来的不确定性）。
 
-### 3.2 建议代码（待确认后合入 `EPD/EPD_driver.c`）
+### 3.2 已合入代码（`EPD/EPD_driver.c`，2026-12-19）
 
 ```c
 void EPD_GPIO_Uninit(void) {
@@ -120,8 +121,9 @@ void EPD_GPIO_Uninit(void) {
     EPD_LED_OFF();
 
     if (EPD_EN_PIN != 0xFF) {
-        // 方案 A：先断电（RST 保持高、控制线不动作），等效拔排线；
-        // 避免 RST 在 EN 仍为 HIGH 时被拉低，将 UC8179 从 DSLP 复位唤醒导致电荷泄放发灰。
+        // 方案 A：先拉低 EN 断电（RST 保持高、控制线不动作），等效“拔排线”；
+        // 避免在面板仍带电时拉低 RST 将 UC8179 从 DSLP 复位唤醒，导致电荷泄放发灰。
+        pinMode(EPD_EN_PIN, OUTPUT);
         digitalWrite(EPD_EN_PIN, LOW);
         nrf_delay_ms(2);  // 等面板电源轨/电荷泵跌落
     }
@@ -135,27 +137,25 @@ void EPD_GPIO_Uninit(void) {
         digitalWrite(EPD_RST_PIN, LOW);
     }
 
-    // 控制线恢复默认高阻；不再主动拉低 RST/CS/DC
+    // 控制线恢复默认高阻；有 EN 时不再主动拉低 RST/CS/DC
     pinMode(EPD_MOSI_PIN, DEFAULT);
     pinMode(EPD_SCLK_PIN, DEFAULT);
     pinMode(EPD_CS_PIN, DEFAULT);
     pinMode(EPD_DC_PIN, DEFAULT);
     pinMode(EPD_RST_PIN, DEFAULT);
     pinMode(EPD_BUSY_PIN, DEFAULT);
-    pinMode(EPD_BS_PIN, DEFAULT);
-    pinMode(EPD_LED_PIN, DEFAULT);
+    if (EPD_BS_PIN != 0xFF) pinMode(EPD_BS_PIN, DEFAULT);
+    if (EPD_LED_PIN != 0xFF) pinMode(EPD_LED_PIN, DEFAULT);
 
     if (EPD_EN_PIN != 0xFF) {
         // EN 保持强低，防止板载上拉把面板重新抬电
         pinMode(EPD_EN_PIN, OUTPUT);
         digitalWrite(EPD_EN_PIN, LOW);
-    } else {
-        pinMode(EPD_EN_PIN, DEFAULT);
     }
 }
 ```
 
-> 说明：`sleep()` 仍保留在 `on_disconnect()` / `epd_gui_update()` 中，本方案只改 `EPD_GPIO_Uninit()`；重连时 `on_connect()` → `EPD_GPIO_Init()` 会把 EN 重新拉高，`INIT`/刷新流程不变。
+> 说明：相较 §3.2 初稿，合入时补了两处安全处理：EN 首次下拉前显式 `pinMode(EN, OUTPUT)`；`BS`/`LED` 仅在非 `0xFF` 时 `pinMode(..., DEFAULT)`（避免 0xFF 被当作非法引脚下标写寄存器）。无 EN 分支不再对 `0xFF` 调用 `pinMode`。`sleep()` 仍保留在 `on_disconnect()` / `epd_gui_update()` 中，本方案只改 `EPD_GPIO_Uninit()`；重连时 `on_connect()` → `EPD_GPIO_Init()` 会把 EN 重新拉高，`INIT`/刷新流程不变。
 
 ### 3.3 调用点影响核对
 
@@ -199,7 +199,7 @@ void EPD_GPIO_Uninit(void) {
 | P-1 | 记录现象、拔排线对照实验与照片/亮度分析 | ✅ | 2026-12-19 完成；锁定断连断电顺序问题 |
 | P-2 | 全屏纯黑隔离测试（Worker「测试全黑」，IMG_6979） | ✅ | 2026-12-19 完成：连接态全黑正常；断开后竖直分界两块（差 20~25 级），锁定带电复位泄放 |
 | A-1 | 编写并评审方案 A 计划文档（本文件） | ✅ | 2026-12-19 |
-| A-2 | 修改 `EPD-nRF5-selfuse/EPD/EPD_driver.c` 的 `EPD_GPIO_Uninit()` | ⬜ | 待用户确认后执行；只改该函数 |
+| A-2 | 修改 `EPD-nRF5-selfuse/EPD/EPD_driver.c` 的 `EPD_GPIO_Uninit()` | ✅ | 2026-12-19 已合入：先断 EN（延时 2ms）→ 不拉低 RST/CS/DC → 控制线 DEFAULT → EN 保持输出低；无 EN 保持原逻辑；同步 `EPD/AGENTS.md` |
 | A-3 | 通过 GitHub Actions 手动触发固件构建，产出 `*-full.hex` / `*-ota.zip` | ⬜ | 需在 CI 或另一台 build 机器编译，本机不 build |
 | A-4 | 烧录/OTA 到 P1 真机，按 §4.1 拍照对比与测功耗 | ⬜ | A1~A4 |
 | A-5 | 回归测试（清屏、测试全黑、红白、重载配置、OTA） | ⬜ | A5 |
@@ -211,4 +211,4 @@ void EPD_GPIO_Uninit(void) {
 
 - **风险**：EN 先断后控制线悬空，若模块 RST/CS 无上拉可能浮空，但此时 EN 已低、面板无电，控制器无效；重连时 `EPD_GPIO_Init()` 会重新配置所有引脚并把 RST 拉高，不影响后续初始化。为控制风险，无 EN 的板子保持原行为。
 - **回滚**：仅回退 `EPD_GPIO_Uninit()` 一个函数即可恢复现状；不改协议、型号 ID、模板与 Worker 代码。
-- **待确认**：同意后我再修改 `EPD-nRF5-selfuse/EPD/EPD_driver.c`，并同步更新 `EPD-nRF5-selfuse/AGENTS.md` 的断电顺序说明；编译与烧录由你通过 CI/构建机执行。
+- **待办**：A-3~A-5 需用户 commit/push 后通过 GitHub Actions 手动触发固件构建，并烧录 P1 真机验证；若 A1 仍出现分界/发灰，再评估方案 B（需另行确认）。

@@ -109,23 +109,38 @@ void EPD_GPIO_Uninit(void) {
 
     EPD_LED_OFF();
 
+    if (EPD_EN_PIN != 0xFF) {
+        // 方案 A：先拉低 EN 断电（RST 保持高、控制线不动作），等效“拔排线”；
+        // 避免在面板仍带电时拉低 RST 将 UC8179 从 DSLP 复位唤醒，导致电荷泄放发灰。
+        pinMode(EPD_EN_PIN, OUTPUT);
+        digitalWrite(EPD_EN_PIN, LOW);
+        nrf_delay_ms(2);  // 等面板电源轨/电荷泵跌落
+    }
+
     nrf_drv_spi_uninit(&spi);
 
-    digitalWrite(EPD_DC_PIN, LOW);
-    digitalWrite(EPD_CS_PIN, LOW);
-    digitalWrite(EPD_RST_PIN, LOW);
-    if (EPD_EN_PIN != 0xFF) digitalWrite(EPD_EN_PIN, LOW);
+    if (EPD_EN_PIN == 0xFF) {
+        // 无 EN 控制脚：保持原行为
+        digitalWrite(EPD_DC_PIN, LOW);
+        digitalWrite(EPD_CS_PIN, LOW);
+        digitalWrite(EPD_RST_PIN, LOW);
+    }
 
-    // reset pin state
+    // 控制线恢复默认高阻；有 EN 时不再主动拉低 RST/CS/DC
     pinMode(EPD_MOSI_PIN, DEFAULT);
     pinMode(EPD_SCLK_PIN, DEFAULT);
     pinMode(EPD_CS_PIN, DEFAULT);
     pinMode(EPD_DC_PIN, DEFAULT);
     pinMode(EPD_RST_PIN, DEFAULT);
     pinMode(EPD_BUSY_PIN, DEFAULT);
-    pinMode(EPD_BS_PIN, DEFAULT);
-    pinMode(EPD_EN_PIN, DEFAULT);
-    pinMode(EPD_LED_PIN, DEFAULT);
+    if (EPD_BS_PIN != 0xFF) pinMode(EPD_BS_PIN, DEFAULT);
+    if (EPD_LED_PIN != 0xFF) pinMode(EPD_LED_PIN, DEFAULT);
+
+    if (EPD_EN_PIN != 0xFF) {
+        // EN 保持强低，防止板载上拉把面板重新抬电
+        pinMode(EPD_EN_PIN, OUTPUT);
+        digitalWrite(EPD_EN_PIN, LOW);
+    }
 }
 
 // SPI
