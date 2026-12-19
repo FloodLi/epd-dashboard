@@ -36,3 +36,41 @@ export function planesToRgba(
   }
   return out;
 }
+
+export type SolidInk = 'white' | 'black' | 'red';
+
+/**
+ * 生成整屏纯色位平面（隔离测试用），三色编码与 Bitmap.toPlanes() 完全一致：
+ *   白：black=1, red=1；黑：black=0, red=1；红：black=0, red=0。
+ * 宽度非 8 倍数时，行尾补齐位按白色（1/1）处理，避免预览出现杂点。
+ */
+export function solidPlanes(width: number, height: number, ink: SolidInk): { black: Uint8Array; red: Uint8Array } {
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0) {
+    throw new RangeError(`尺寸非法: ${String(width)}×${String(height)}`);
+  }
+  if (ink !== 'white' && ink !== 'black' && ink !== 'red') {
+    throw new RangeError(`未知颜色: ${String(ink)}`);
+  }
+  const byteWidth = Math.ceil(width / 8);
+  const size = byteWidth * height;
+  const black = new Uint8Array(size);
+  const red = new Uint8Array(size);
+  if (ink === 'white') {
+    black.fill(0xff);
+    red.fill(0xff);
+  } else if (ink === 'black') {
+    red.fill(0xff); // black 平面保持 0，red 平面为 1 → 黑
+  }
+  // ink === 'red'：两平面均为 0
+
+  const rem = width & 7;
+  if (rem !== 0) {
+    const pad = 0xff >> rem;
+    for (let y = 0; y < height; y++) {
+      const idx = (y + 1) * byteWidth - 1;
+      black[idx] = (black[idx]! | pad) & 0xff;
+      red[idx] = (red[idx]! | pad) & 0xff;
+    }
+  }
+  return { black, red };
+}

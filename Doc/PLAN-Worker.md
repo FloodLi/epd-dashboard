@@ -881,6 +881,7 @@ async alarm()    { /* 检查超时 → 重试或失败 → dispatch() */ }
 - **同构产物**：`scripts/build-public.mjs` 用 Node 内置 `module.stripTypeScriptTypes`（零依赖）把 `src/render/*`、`src/weather/{types,json}.ts`、`src/ble/*` 转成浏览器 ESM 输出到 `public/js/`，并把相对 import 的 `.ts` 后缀改写为 `.js`。改动这些同构模块后运行 `npm run build:public`；`phase3.test.mjs` 会对比磁盘产物与源文件一致性。
 - **BLE 会话**：`src/ble/session.ts`（`EpdBleSession`）封装 `INIT → 收到 mtu/rle → pushImage()`（重新 `INIT` → `CLEAR` 清显存 → `writeImage(black,'bw')` → `writeImage(red,'red')` → `REFRESH`），默认逐块带响应流控（`interleavedCount=0`）；`src/ble/commands.ts` 负责 UUID/命令/`epd_config_t`/文本通知解析；`src/ble/compat.ts` 负责 Safari/iOS（Bluefy）提示。
 - **直推约束**：只走 `0x10`（5.83" 三色 648×480）双平面协议；页面不提供 `SET_CONFIG (0x90)` / 改 `wakeup_pin` 的入口；`REFRESH` 后无阻塞等待 BUSY 的通道，界面提示等待约 2~3 s 并标注「刷新完成前请不要操作」。
+- **隔离测试按钮**：管理页提供「清屏（白）」（`session.clear(true)`）与「测试全黑」（`solidPlanes(648, 480, 'black')` → 黑面全 0、红面全 0xFF，整屏纯黑经 `pushImage()` 推送），用于判断黑度不足来自面板/驱动还是模板内容。
 
 ---
 
@@ -966,7 +967,7 @@ async alarm()    { /* 检查超时 → 重试或失败 → dispatch() */ }
 - [x] **W5-3** 文档：`worker/README.md`（部署步骤 / secret 设置 / D1 初始化）
 - [x] **W5-4** 成本核对（见 §11 风险表的平台限额）
 
-> 当前状态：W5-1~W5-4 完成（2026-12-17，`npm test` 58/58 通过；2026-12-19 模板字号优化后 61/61）。新增 `src/render/templates/{layout,lunar,samples,types,calendar,dashboard,todo,agenda,timetable,datecard,poetry}.ts`（648×480 三色，右上角电量区留白；农历/节气/节日/周数纯计算与固件表对齐）、`src/alert.ts`（任务最终失败时可选 Webhook 告警）、`test/phase5.test.mjs`、`worker/README.md`；`build-public.mjs` 纳入新同构模块并重生成 `public/js/`；`charset-weather.txt` 扩展并重生成 `glyphs.ts`（CN16 711 字 + 原生 CN12/NUM12 小字）；`/api/preview` 与管理页模板下拉支持全部 8 个模板。其余模板当前使用 `samples.ts` 示例 VM（按 `now` 计算），真实数据源后续接入 `Gateway.renderJob`；`tsc --noEmit`、云端部署与真机视觉效果待环境验证。
+> 当前状态：W5-1~W5-4 完成（2026-12-17，`npm test` 58/58 通过；2026-12-19 模板字号优化后 61/61；新增全屏纯黑测试后 62/62）。新增 `src/render/templates/{layout,lunar,samples,types,calendar,dashboard,todo,agenda,timetable,datecard,poetry}.ts`（648×480 三色，右上角电量区留白；农历/节气/节日/周数纯计算与固件表对齐）、`src/alert.ts`（任务最终失败时可选 Webhook 告警）、`test/phase5.test.mjs`、`worker/README.md`；`build-public.mjs` 纳入新同构模块并重生成 `public/js/`；`charset-weather.txt` 扩展并重生成 `glyphs.ts`（CN16 711 字 + 原生 CN12/NUM12 小字）；`/api/preview` 与管理页模板下拉支持全部 8 个模板。其余模板当前使用 `samples.ts` 示例 VM（按 `now` 计算），真实数据源后续接入 `Gateway.renderJob`；`tsc --noEmit`、云端部署与真机视觉效果待环境验证。
 
 ---
 

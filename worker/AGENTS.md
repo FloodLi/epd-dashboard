@@ -3,7 +3,7 @@
 本文件面向在 `worker/` 目录中工作的 AI 编码智能体与开发者，定义该目录的职责边界、已冻结的跨端契约与实现红线。
 实施细节（版式坐标、颜色映射、阶段任务）以 [`../Doc/PLAN-Worker.md`](../Doc/PLAN-Worker.md) 为准。
 
-> 当前状态：**Phase 0~3 + Phase 5 已实现**（Phase 5 W5-1~W5-4：其余 7 个模板 calendar/dashboard/todo/agenda/timetable/datecard/poetry 与 `layout.ts`/`lunar.ts`/`samples.ts`、可选失败告警 `src/alert.ts`、`worker/README.md`、成本核对；`npm test` 61/61 通过；GitHub Actions 部署工作流 `.github/workflows/worker-deploy.yml` 已配置；`tsc --noEmit`、`wrangler dev`、云端 D1 建表/secret 与真实浏览器/真机直推待验证；Phase 4 依赖 esp32c3 跳过）
+> 当前状态：**Phase 0~3 + Phase 5 已实现**（Phase 5 W5-1~W5-4：其余 7 个模板 calendar/dashboard/todo/agenda/timetable/datecard/poetry 与 `layout.ts`/`lunar.ts`/`samples.ts`、可选失败告警 `src/alert.ts`、`worker/README.md`、成本核对；`npm test` 62/62 通过；GitHub Actions 部署工作流 `.github/workflows/worker-deploy.yml` 已配置；`tsc --noEmit`、`wrangler dev`、云端 D1 建表/secret 与真实浏览器/真机直推待验证；Phase 4 依赖 esp32c3 跳过）
 > 上级文档：[`../AGENTS.md`](../AGENTS.md)（项目总览，§7 为单 Worker 架构决策）
 > 实施计划：[`../Doc/PLAN-Worker.md`](../Doc/PLAN-Worker.md)
 > 固件契约：[`../EPD-nRF5-selfuse/AGENTS.md`](../EPD-nRF5-selfuse/AGENTS.md)
@@ -127,6 +127,7 @@ red   = Uint8Array(height * byteWidth)           // 38,880 B
 - 新增模板文案汉字需追加到 `scripts/charset-weather.txt` 并重跑 `npm run glyphs`（`src/render/glyphs.ts` 为生成产物，不手改；脚本用 12pt 字库生成 CN16/NUM16，并用 `--small=9pt.bdf` 生成原生 12×14 小字表 CN12/NUM12）；`test/phase5.test.mjs` 会捕获缺字告警。
 - 模板字号/笔画规范（清晰度与对比度）：正文用原生 `cn16`(16px) 或原生 `cn12`(12px) 点阵，`scale` 只用正整数（2×/3×/4×…），不再用 0.625/0.75/0.875/1.125/1.75 等小数缩放；标题与红底标签用 `bold: true`（伪粗体：横向 +1px、纵向 +scale px，1×/2×/3× 均生效；2× 标题横画 2→4px、竖画 4→5px），顶栏与日期卡主分隔线用 2px，复选框 2px 边框；小字说明/日期/周数/时间等用 `cn12`；月历星期条为白底黑/红字 + 2px 底边线 + 加粗星期字（不再大面积铺黑底）。新增文本若使用到未入表字符必须补字符集并重生成字形表。
 - Web Bluetooth 直推：`src/ble/session.ts` 的 `EpdBleSession` 每次 `pushImage()` 依次发 `INIT（硬件复位驱动）→ CLEAR(refresh=0，清显存不刷屏) → WRITE_IMAGE(黑面, 'bw') → WRITE_IMAGE(红面, 'red') → REFRESH`；流控默认逐块 `writeValueWithResponse`（`EPD_INTERLEAVED_COUNT=0`），避免 50 块无响应连发在固件写事件队列溢出时丢块导致花屏/旧帧残留；`REFRESH` 后无 BUSY 回执通道，页面只提示等待约 2~3 s。
+- 管理页额外按钮：「清屏（白）」发 `CLEAR([1])` 清显存并全刷白；「测试全黑」用 `solidPlanes(648, 480, 'black')`（`black` 全 0、`red` 全 0xFF）生成整屏纯黑，走同一 `pushImage()` 链路，用于隔离判断黑度不足来自面板/驱动还是模板内容。
 
 ---
 
@@ -277,7 +278,7 @@ D1 主表 `devices`：主键 `alias`（`[a-z0-9_-]{1,32}`）、`name`、`adv_nam
   通过 GitHub Actions 工作流 `.github/workflows/worker-deploy.yml` 执行，或在 Cloudflare 控制台 / 另一台机器执行。
 - 每阶段按 `Doc/PLAN-Worker.md` §10 的交付物与 DoD 验收，并同步勾选 §10 与 §12 进度表。
 - 最低验证组合：
-  - `npm test`（当前 61/61：Phase 0~3 + Phase 5 全部单测，含 Node 模拟 esp32c3 全流程、D1/SQLite 适配、模拟 nRF52811 的 BLE 直推全流程）；
+  - `npm test`（当前 62/62：Phase 0~3 + Phase 5 全部单测，含 Node 模拟 esp32c3 全流程、D1/SQLite 适配、模拟 nRF52811 的 BLE 直推全流程）；
   - `toPlanes()` 与 `html/js/dithering.js` 的 `processImageData(..., 'threeColor')` 逐字节比对；
   - `src/ble/rle.ts` 与 `html/js/rle.js` 逐字节等价测试；
   - 改动同构模块后运行 `npm run build:public`，`phase3.test.mjs` 会校验 `public/js/` 与 `src/` 同步；
@@ -290,7 +291,7 @@ D1 主表 `devices`：主键 `alias`（`[a-z0-9_-]{1,32}`）、`name`、`adv_nam
 ### 6.1 GitHub Actions 部署（`.github/workflows/worker-deploy.yml`）
 
 - **触发**：**仅手动**（`workflow_dispatch`），在 GitHub Actions 页面运行 `Deploy Worker`；无 push / PR 自动触发。
-- **`test` job**：Node 22，零依赖执行 `npm test`（61/61）与 `node --check public/app.js`（无需 `npm install`）。
+- **`test` job**：Node 22，零依赖执行 `npm test`（62/62）与 `node --check public/app.js`（无需 `npm install`）。
 - **`deploy` job**：测试通过后先由 preflight 校验 4 个必填 repository secrets、逐项探测 Cloudflare token 权限 → `cloudflare/wrangler-action@v4`（Wrangler 4）执行 `wrangler deploy`（D1 按 `database_name` 自动创建/查找，无需 `database_id`）→ 部署成功后用 `wrangler secret bulk` 同步 `CAIYUN_TOKEN`、`GATEWAY_WS_TOKEN`（以及可选 `ALERT_WEBHOOK_URL`）。
 - **必配 GitHub repository secrets**：`CLOUDFLARE_API_TOKEN`（Workers Scripts 编辑权限；建 D1 还需 D1 编辑权限）、`CLOUDFLARE_ACCOUNT_ID`、`CAIYUN_TOKEN`、`GATEWAY_WS_TOKEN`；可选 `ALERT_WEBHOOK_URL`。
 - **首次部署前一次性操作**：直接部署即可（`wrangler.toml` 不写 `database_id`，Wrangler 会按 `database_name = "epd-dashboard-db"` 查找，缺失则自动创建并绑定）→ 首次部署成功后执行 `wrangler d1 execute epd-dashboard-db --remote --file=schema.sql` 建表。

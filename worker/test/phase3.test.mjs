@@ -22,7 +22,7 @@ import {
 } from '../src/ble/commands.ts';
 import { EpdBleSession } from '../src/ble/session.ts';
 import { describeBluetoothSupport } from '../src/ble/compat.ts';
-import { EPD_PALETTE, planesToRgba } from '../src/render/planes.ts';
+import { EPD_PALETTE, planesToRgba, solidPlanes } from '../src/render/planes.ts';
 import { renderTemplate } from '../src/render/templates/index.ts';
 import { createSampleWeather } from '../src/weather/sample.ts';
 import { deserializeWeatherVM, serializeWeatherVM } from '../src/weather/json.ts';
@@ -447,6 +447,47 @@ test('planesToRgba 按白/黑/红反解且与 Bitmap 像素一致', () => {
   assert.throws(() => planesToRgba(new Uint8Array(10), new Uint8Array(10), 10, 10), RangeError);
 });
 
+test('solidPlanes：全屏纯黑测试图编码正确、预览全黑，并可经 BLE 会话整屏推送', async () => {
+  const width = 648;
+  const height = 480;
+  const black = solidPlanes(width, height, 'black');
+  assert.equal(black.black.length, 81 * height);
+  assert.equal(black.red.length, 81 * height);
+  assert.ok(black.black.every((v) => v === 0), '黑面应为全 0');
+  assert.ok(black.red.every((v) => v === 0xff), '红面应为全 0xFF');
+  const rgba = planesToRgba(black.black, black.red, width, height);
+  for (let i = 0; i < rgba.length; i += 4) {
+    assert.equal(rgba[i], EPD_PALETTE.black[0]);
+    assert.equal(rgba[i + 1], EPD_PALETTE.black[1]);
+    assert.equal(rgba[i + 2], EPD_PALETTE.black[2]);
+  }
+
+  // 白 / 红与 Bitmap.toPlanes 编码一致；非 8 倍数宽度行尾补齐为白（不会漏出黑点）
+  const white = solidPlanes(8, 2, 'white');
+  assert.deepEqual([...white.black], [255, 255]);
+  assert.deepEqual([...white.red], [255, 255]);
+  const red = solidPlanes(8, 2, 'red');
+  assert.deepEqual([...red.black], [0, 0]);
+  assert.deepEqual([...red.red], [0, 0]);
+  const narrow = solidPlanes(10, 1, 'black');
+  assert.deepEqual([...narrow.black], [0x00, 0x3f]);
+  assert.deepEqual([...narrow.red], [0xff, 0xff]);
+  assert.throws(() => solidPlanes(0, 10, 'black'), RangeError);
+
+  // 模拟固件整屏推送：INIT → CLEAR → 黑面 → 红面 → REFRESH，解码后逐字节还原
+  const char = new FakeFirmwareChar();
+  const session = new EpdBleSession({ char });
+  session.onNotification(UTF8.encode('mtu=244 rle=1'));
+  await session.pushImage(black);
+  const decoded = decodeFirmwareWrites(char.writes);
+  assert.equal(decoded.refreshCount, 1);
+  assert.deepEqual(decoded.clears, [[0]]);
+  assert.deepEqual([...decoded.black], [...black.black]);
+  assert.deepEqual([...decoded.red], [...black.red]);
+  assert.ok(decoded.imageWrites.black.length <= 3, '整屏纯色 RLE 后应只需极少分块');
+  assert.ok(decoded.imageWrites.red.length <= 3, '整屏纯色 RLE 后应只需极少分块');
+});
+
 // ── 5. 天气 JSON 与管理页 API ─────────────────────────────────────────
 
 function weatherRawPayload() {
@@ -680,7 +721,7 @@ test('管理页静态资源：HTML 引用 app.js/style.css，模块 import 可�
   assert.ok(styleCss.includes('image-rendering: pixelated'));
   for (const id of [
     'device-tbody', 'device-form', 'ble-compat', 'ble-source', 'btn-render',
-    'btn-ble-connect', 'btn-ble-push', 'ble-canvas', 'ble-conn-state', 'ble-log',
+    'btn-ble-connect', 'btn-ble-push', 'btn-ble-black', 'btn-ble-clear', 'ble-canvas', 'ble-conn-state', 'ble-log',
   ]) {
     assert.ok(indexHtml.includes(`id="${id}"`), `index.html 缺少 #${id}`);
     assert.ok(appJs.includes(`'${id}'`) || appJs.includes(`"${id}"`), `app.js 未使用 #${id}`);

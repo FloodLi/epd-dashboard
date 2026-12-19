@@ -123,7 +123,8 @@ epd-dashboard/
 │   ├── PLAN.md                           ← 总开发计划
 │   ├── PLAN-Worker.md                    ← Cloudflare Worker 实施计划
 │   ├── PLAN-SSD1608-290-clock-partial.md ← P4 2.9" SSD1608 时钟+局部刷新实施计划
-│   └── PLAN-UC8179-583-display-fix.md    ← P1 5.83" UC8179 分页显示问题修复计划
+│   ├── PLAN-UC8179-583-display-fix.md    ← P1 5.83" UC8179 分页显示问题修复计划
+│   └── PLAN-UC8179-583-disconnect-contrast.md ← P1 断开蓝牙后发灰的断电顺序修复计划（方案 A）
 ├── .github/workflows/                    ← GitHub Actions（build.yml 固件、static.yml Pages、worker-deploy.yml Worker）
 ├── EPD-nRF5-selfuse/                     ← 固件仓库（git: FloodLi/EPD-nRF5-selfuse, 分支 dev）
 │   ├── AGENTS.md                          ← 固件仓库内部开发者指南（目录/构建/协议/红线）
@@ -199,6 +200,7 @@ epd-dashboard/
 |---|---|
 | `Doc/PLAN.md` | 总计划：Phase 0 构建链路、Phase 1 CI 打包、Phase 2 P1 验证、Phase 3 P4 SSD1608、Phase 4 P2 JD79665、Phase 5 P3 SSD1675A、Phase 6 收尾 |
 | `Doc/PLAN-UC8179-583-display-fix.md` | P1 5.83" UC8179 648×480 日历/时钟只显示上半屏的分页渲染修复 |
+| `Doc/PLAN-UC8179-583-disconnect-contrast.md` | P1 5.83" UC8179 断开蓝牙/刷新结束后发灰：方案 A 仅调整 `EPD_GPIO_Uninit()` 断电顺序（先断 EN 再释放引脚，EN 保持强低），不改协议、不增耗电；待确认后改固件 |
 | `Doc/PLAN-SSD1608-290-clock-partial.md` | P4 2.9" SSD1608 128×296 横屏时钟 + 局部刷新（分钟局刷、整 10 分钟全刷）实施计划与进度跟踪 |
 
 ---

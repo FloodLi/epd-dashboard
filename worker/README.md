@@ -80,6 +80,7 @@ npm run glyphs          # 12pt + 9pt 字库 + charset-weather.txt → CN16/CN12 
 npm run preview         # 生成本地可在浏览器打开的 public/preview.html
 ```
 
+- 管理页「手动刷屏（Web Bluetooth 直连）」除「清屏（白）」外提供「测试全黑」：写入 648×480 整屏纯黑（黑面全 `0x00`、红面全 `0xFF`，无文字/灰阶），用于隔离测试黑度不足是面板/驱动还是模板内容导致；测试后重新点「生成预览」即可恢复。
 - 修改 `src/render/**`、`src/ble/**`、`src/weather/{types,json}.ts` 后必须运行 `npm run build:public`；
   单测 `test/phase3.test.mjs` 会校验 `public/js/` 与 `src/` 逐字节同步。
 - 新增模板文案后需把用到的汉字加入 `scripts/charset-weather.txt` 并重跑 `npm run glyphs`；

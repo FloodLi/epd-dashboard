@@ -2,7 +2,7 @@
 // 同构渲染与 BLE 协议逻辑位于 src/render、src/ble，由 scripts/build-public.mjs 生成到 public/js/。
 
 import { renderTemplate, WEATHER_WIDTH, WEATHER_HEIGHT } from './js/render/templates/index.js';
-import { planesToRgba } from './js/render/planes.js';
+import { planesToRgba, solidPlanes } from './js/render/planes.js';
 import { deserializeWeatherVM } from './js/weather/json.js';
 import {
   EPD_CMD_CHAR_UUID,
@@ -497,6 +497,7 @@ function updateBleButtons() {
   $('btn-ble-connect').disabled = !ble.supported || busy.connecting || busyBle || ble.connected;
   $('btn-ble-disconnect').disabled = !ble.connected || busyBle;
   $('btn-ble-clear').disabled = !ble.connected || !ble.session || busyBle || busy.connecting;
+  $('btn-ble-black').disabled = !ble.connected || !ble.session || busyBle || busy.connecting;
   $('btn-ble-push').disabled =
     !ble.connected || !ble.session || !state.preview || state.previewStale || busyBle || busy.connecting;
 }
@@ -619,25 +620,16 @@ async function disconnectBle() {
   handleBleDisconnected();
 }
 
-async function pushToScreen() {
+async function pushPlanes(planes, { width, height, label = '画面' }) {
   const ble = state.ble;
-  const preview = state.preview;
   if (!ble.connected || !ble.session) {
     showToast('请先连接屏幕', 'error');
     return;
   }
-  if (!preview) {
-    showToast('请先生成预览', 'error');
-    return;
-  }
-  if (preview.planes.black.length !== Math.ceil(preview.width / 8) * preview.height) {
+  if (state.busy.pushing || state.busy.clearing) return;
+  if (planes.black.length !== Math.ceil(width / 8) * height || planes.red.length !== Math.ceil(width / 8) * height) {
     showToast('位平面尺寸异常，已取消推送', 'error');
     return;
-  }
-
-  const sourceDevice = preview.alias ? state.devices.find((d) => d.alias === preview.alias) : null;
-  if (sourceDevice && sourceDevice.model_id !== EPD_MODEL_ID_583_TRI) {
-    log(`提示：设备台账型号为 0x${Number(sourceDevice.model_id).toString(16).toUpperCase()}，直推仍按 0x10 三色协议发送`, 'warn');
   }
   if (!ble.session.config) {
     log('尚未收到固件配置通知，按默认 MTU 244 继续', 'warn');
@@ -649,9 +641,9 @@ async function pushToScreen() {
   $('push-progress').textContent = '重置驱动并清显存…';
   const t0 = performance.now();
   const flow = session.interleavedCount === 0 ? '逐块确认' : `每 ${session.interleavedCount} 块确认`;
-  log(`开始推送 ${preview.width}×${preview.height}：MTU ${session.mtu}，RLE ${session.rleSupport ? '开' : '关'}，${flow}`);
+  log(`开始推送${label} ${width}×${height}：MTU ${session.mtu}，RLE ${session.rleSupport ? '开' : '关'}，${flow}`);
   try {
-    await session.pushImage(preview.planes);
+    await session.pushImage(planes);
     const seconds = ((performance.now() - t0) / 1000).toFixed(1);
     $('push-progress').textContent = `推送完成，耗时 ${seconds} s；等待屏幕全刷（约 2~3 s）…`;
     log(`数据与 REFRESH 已发送完成，耗时 ${seconds} s；屏幕刷新完成前请不要操作。`, 'ok');
@@ -669,6 +661,45 @@ async function pushToScreen() {
     state.busy.pushing = false;
     updateBleButtons();
   }
+}
+
+async function pushToScreen() {
+  const ble = state.ble;
+  const preview = state.preview;
+  if (!ble.connected || !ble.session) {
+    showToast('请先连接屏幕', 'error');
+    return;
+  }
+  if (!preview) {
+    showToast('请先生成预览', 'error');
+    return;
+  }
+  const sourceDevice = preview.alias ? state.devices.find((d) => d.alias === preview.alias) : null;
+  if (sourceDevice && sourceDevice.model_id !== EPD_MODEL_ID_583_TRI) {
+    log(`提示：设备台账型号为 0x${Number(sourceDevice.model_id).toString(16).toUpperCase()}，直推仍按 0x10 三色协议发送`, 'warn');
+  }
+  await pushPlanes(preview.planes, { width: preview.width, height: preview.height });
+}
+
+/** 隔离测试：推送全屏纯黑图（648×480，无任何文字/灰阶），用于判断“黑不够黑”来自面板/驱动还是内容。 */
+async function pushBlackTest() {
+  const ble = state.ble;
+  if (!ble.connected || !ble.session) {
+    showToast('请先连接屏幕', 'error');
+    return;
+  }
+  if (state.busy.pushing || state.busy.clearing) return;
+  if (!window.confirm('确认推送全屏纯黑测试图？用于隔离判断黑度不足来自面板/驱动还是内容；测试后需重新生成预览并推送正常画面。')) return;
+
+  const width = 648;
+  const height = 480;
+  const planes = solidPlanes(width, height, 'black');
+  state.preview = { planes, width, height, template: 'test-black', alias: null };
+  state.previewStale = false;
+  drawPreview(planes);
+  $('preview-caption').textContent =
+    `全屏纯黑测试图 ${width}×${height}（黑面 ${planes.black.length} B / 红面 ${planes.red.length} B）· 测试后请重新生成预览`;
+  await pushPlanes(planes, { width, height, label: '全屏纯黑测试图 ' });
 }
 
 async function clearScreen() {
@@ -743,6 +774,7 @@ function bindEvents() {
   $('btn-ble-connect').addEventListener('click', connectBle);
   $('btn-ble-disconnect').addEventListener('click', disconnectBle);
   $('btn-ble-clear').addEventListener('click', clearScreen);
+  $('btn-ble-black').addEventListener('click', pushBlackTest);
   $('btn-ble-push').addEventListener('click', pushToScreen);
   $('ble-source').addEventListener('change', () => markPreviewStale('数据源已变化'));
   $('ble-template').addEventListener('change', () => markPreviewStale('模板已变化'));

@@ -66,12 +66,12 @@ epd-dashboard/
 | 模块 | 状态 | 说明 |
 |---|---|---|
 | `EPD-nRF5-selfuse/` 固件 | 已有基础与 CI | 日历/时钟/图片模式、BLE 协议、OTA；新增屏幕与修复按 `Doc/` 计划推进 |
-| `worker/` | Phase 0~3 + Phase 5 代码已实现，待部署/真机验证 | 渲染（8 个模板：weather/calendar/dashboard/todo/agenda/timetable/datecard/poetry，648×480 三色）+ 彩云归一化 + 服务端（D1 schema、`/api/devices`、`/api/refresh`、`/api/status`、`/api/weather`、`/api/preview`、`/api/scan`、Gateway DO 串行队列、WS 协议、`scheduled`）+ 管理页与 Web Bluetooth 直推（`public/`、`src/ble/`）+ 可选失败告警；单测 61/61 通过；GitHub Actions 部署工作流已配置；`tsc --noEmit`/`wrangler dev`/云端 D1 建表与真实浏览器直推待验证；部署步骤见 [`worker/README.md`](./worker/README.md)，计划见 [`Doc/PLAN-Worker.md`](./Doc/PLAN-Worker.md) |
+| `worker/` | Phase 0~3 + Phase 5 代码已实现，待部署/真机验证 | 渲染（8 个模板：weather/calendar/dashboard/todo/agenda/timetable/datecard/poetry，648×480 三色）+ 彩云归一化 + 服务端（D1 schema、`/api/devices`、`/api/refresh`、`/api/status`、`/api/weather`、`/api/preview`、`/api/scan`、Gateway DO 串行队列、WS 协议、`scheduled`）+ 管理页与 Web Bluetooth 直推（`public/`、`src/ble/`）+ 可选失败告警；单测 62/62 通过；GitHub Actions 部署工作流已配置；`tsc --noEmit`/`wrangler dev`/云端 D1 建表与真实浏览器直推待验证；部署步骤见 [`worker/README.md`](./worker/README.md)，计划见 [`Doc/PLAN-Worker.md`](./Doc/PLAN-Worker.md) |
 | `esp32/` | 规划中（空目录） | WS 协议契约已由 `Doc/PLAN-Worker.md` §7 定死，专项固件计划待立项；见 [`esp32/AGENTS.md`](./esp32/AGENTS.md) |
 | P1 5.83" UC8179 | 待上机验证 / 修复中 | 分页显示问题修复计划见 [`Doc/PLAN-UC8179-583-display-fix.md`](./Doc/PLAN-UC8179-583-display-fix.md) |
 | P4 2.9" SSD1608 | 计划中 | 时钟 + 局部刷新实施计划见 [`Doc/PLAN-SSD1608-290-clock-partial.md`](./Doc/PLAN-SSD1608-290-clock-partial.md) |
 
-Worker 计划分阶段推进：**Phase 0** 工程骨架与渲染原语 → **Phase 1** weather 模板与彩云接入 → **Phase 2** D1 / DO / Cron / WS 服务端 → **Phase 3** 管理页与 Web Bluetooth 直推（代码已实现，待浏览器/真机验证）→ **Phase 4** 端到端联调（依赖 esp32c3）→ **Phase 5** 其余模板与收尾（代码已实现，单测 61/61；Phase 4 依赖 esp32c3 跳过）。
+Worker 计划分阶段推进：**Phase 0** 工程骨架与渲染原语 → **Phase 1** weather 模板与彩云接入 → **Phase 2** D1 / DO / Cron / WS 服务端 → **Phase 3** 管理页与 Web Bluetooth 直推（代码已实现，待浏览器/真机验证）→ **Phase 4** 端到端联调（依赖 esp32c3）→ **Phase 5** 其余模板与收尾（代码已实现，单测 62/62；Phase 4 依赖 esp32c3 跳过）。
 
 ---
 
