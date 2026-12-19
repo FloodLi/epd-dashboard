@@ -6,13 +6,13 @@ static void UC81xx_WaitBusy(uint16_t timeout) { EPD_WaitBusy(false, timeout); }
 
 static void UC81xx_PowerOn(epd_model_t* epd) {
     EPD_WriteCmd(UC81xx_PON);
-    UC81xx_WaitBusy(200);
+    UC81xx_WaitBusy(500);
 }
 
 static void UC81xx_PowerOff(epd_model_t* epd) {
     EPD_WriteCmd(UC81xx_POF);
     if (epd->color == COLOR_BWRY) EPD_WriteByte(0x00);
-    UC81xx_WaitBusy(200);
+    UC81xx_WaitBusy(500);
 }
 
 // Read temperature from driver chip
@@ -56,6 +56,20 @@ static void UC81xx_SetWindow(epd_model_t* epd, uint16_t x, uint16_t y, uint16_t 
 void UC81xx_Refresh(epd_model_t* epd) {
     EPD_DEBUG("refresh begin");
 
+    if (epd->ic == DRV_IC_UC8179) {
+        // 与参考驱动（linchbeta/inkboard epd_driver_uc8179.cpp）一致：
+        // PON → DRF → 等 BUSY；不在 DRF 前发 PTL(0x90)：PTL 属于 PTIN/PTOUT
+        // 局部窗口上下文，在正常模式下发它会让刷新被当作局部刷新，黑度明显偏灰。
+        // 刷新后不立即 POF：保持 PON（输出与 VCOM 激活）使画面最稳，且断连/重连
+        // 不改面板状态；只有显式 SLEEP 命令才走 POF → DSLP 深睡。
+        UC81xx_PowerOn(epd);
+        EPD_WriteCmd(UC81xx_DRF);
+        delay(100);
+        UC81xx_WaitBusy(UINT16_MAX);
+        EPD_DEBUG("refresh end");
+        return;
+    }
+
     UC81xx_SetWindow(epd, 0, 0, epd->width, epd->height);
 
     EPD_WriteCmd(UC81xx_DRF);
@@ -70,15 +84,17 @@ void UC81xx_Init(epd_model_t* epd) {
     EPD_Reset(true, 50);
 
     if (epd->ic == DRV_IC_UC8179) {
-        // 官方 V2 初始化（Waveshare 5.83" e-Paper (B) V2，UC8179）：
+        // 官方 V2 初始化（Waveshare 5.83" e-Paper (B) V2 / inkboard UC8179）：
         // PWR=07 07 3F 3F (VGH/VGL=±20V, VDH/VDL=±15V) → PON/等 BUSY →
         // PSR (BWR 0x0F / BW 0x1F) → TRES → 0x15 DUSPI=00 → CDI → TCON=22。
-        // PON 位于 PSR/TRES/CDI 之前，故单独处理并直接返回，避免末尾重复 PON。
+        // 不在 Init 里发 PTL(0x90)/PTIN/PTOUT：整屏写显存直接 DTM1/DTM2 顺序流式写入，
+        // 参考驱动对 5.83" 就是这样做的（PTIN/PTOUT 分页写入会让局部模式/窗口残留，
+        // 导致刷新黑度不足发灰）。Init 不设置窗口；PON 在 Refresh 前再次确认。
         // CDI 首字节含 DDX[1:0] 数据极性：V2 官方值 DDX=01 时红面 DTM2 高有效
         // （0=无红、1=红；Waveshare 官方 Display 对红面数据取反、Clear 写 0x00）。
         // 本固件/BLE 协议的红面缓冲沿用旧语义（0=红、1=无红），故在写入 DTM2 的
         // 所有路径（WriteImage / WriteRam / Clear）对 UC8179 BWR 做按位取反。
-        // BW（KW 模式）用 0x21（DDX=01），数据 1=白 保持原样。
+        // BW（KW 模式）用 0x21（DDX=01），数据 1=白 保持原样（同 Waveshare 黑白 V2）。
         EPD_Write(UC81xx_PWR, 0x07, 0x07, 0x3F, 0x3F);
         UC81xx_PowerOn(epd);
         EPD_Write(UC81xx_PSR, epd->color == COLOR_BWR ? 0x0F : 0x1F);
@@ -86,7 +102,6 @@ void UC81xx_Init(epd_model_t* epd) {
         EPD_Write(UC81xx_DUSPI, 0x00);
         EPD_Write(UC81xx_CDI, epd->color == COLOR_BWR ? 0x11 : 0x21, 0x07);
         EPD_Write(UC81xx_TCON, 0x22);
-        UC81xx_SetWindow(epd, 0, 0, epd->width, epd->height);
         return;
     }
 
@@ -289,7 +304,6 @@ void UC81xx_WriteImage(epd_model_t* epd, uint8_t* black, uint8_t* color, uint16_
 }
 
 void UC81xx_WriteRam(epd_model_t* epd, bool begin, bool black, uint8_t* data, uint8_t len) {
-    if (begin && black) UC81xx_SetWindow(epd, 0, 0, epd->width, epd->height);
     switch (epd->ic) {
         case DRV_IC_UC8159:
         case DRV_IC_JD79665:
@@ -299,6 +313,9 @@ void UC81xx_WriteRam(epd_model_t* epd, bool begin, bool black, uint8_t* data, ui
             break;
         default:
             if (begin) {
+                // UC8179 整屏写显存不发 PTL(0x90)（PTL 只在 PTIN/PTOUT 局部上下文里用）；
+                // 其它 UC81xx 维持旧行为。
+                if (black && epd->ic != DRV_IC_UC8179) UC81xx_SetWindow(epd, 0, 0, epd->width, epd->height);
                 if (epd->color == COLOR_BWR)
                     EPD_WriteCmd(black ? UC81xx_DTM1 : UC81xx_DTM2);
                 else

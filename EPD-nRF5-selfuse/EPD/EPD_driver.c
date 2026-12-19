@@ -75,10 +75,10 @@ void EPD_GPIO_Load(epd_config_t* cfg) {
     m_active_model = epd_find_model((epd_model_id_t)cfg->model_id);
 }
 
-// UC8179 面板（5.83"/7.5" BWR/BW）在 sleep() 进入 DSLP 后必须保持 EN 供电：
+// UC8179 面板（5.83"/7.5" BWR/BW）刷新/断连后保持 EN 供电：
 // 若拉低 EN 断电，驱动 IC 输出随 VDD 塌陷，会泄放面板像素电荷，导致画面发灰/分块
-// （IMG_6979/IMG_6980，两次断连顺序调整均无法解决）。保持供电时 DSLP 电流仅约
-// 0.5 µA（数据手册：数字 0.3 + IO 0.1 + DCDC 0.1 µA 典型值），与“拔排线”等效。
+// （IMG_6979/IMG_6980）。现在刷新后保持 PON（不 POF/DSLP），断连也不发休眠命令，
+// 画面由驱动输出与 VCOM 持续保持；只有显式 SLEEP 才进 DSLP（电流约 0.5 µA）。
 static bool EPD_KeepPanelPower(void) {
     return m_active_model != NULL && m_active_model->ic == DRV_IC_UC8179 && EPD_EN_PIN != 0xFF;
 }
@@ -125,7 +125,7 @@ void EPD_GPIO_Uninit(void) {
     nrf_drv_spi_uninit(&spi);
 
     if (EPD_KeepPanelPower()) {
-        // UC8179：不切断面板供电（芯片已在 sleep() 中进入 DSLP，输出已释放为浮空）。
+        // UC8179：不切断面板供电，且刷新/断连后不进入 DSLP（保持 PON 驱动出最终电平）。
         // 引脚保持静态空闲电平，避免悬空引入漏电/误动作
         // （数据手册建议 DSLP 下控制线接 0V）：
         // RST 保持高（拉低会退出 DSLP 并复位芯片）、BS 保持低（4 线 SPI）、

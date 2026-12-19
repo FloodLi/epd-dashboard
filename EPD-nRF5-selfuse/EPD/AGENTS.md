@@ -110,15 +110,16 @@ typedef struct epd_driver {
   但如果某块屏时序异常，先查这里。
 - **电源/模式脚**：`BS`（DCDC 使能）拉低；`EN`（屏供电）拉高；`0xFF` 表示该脚不存在。
   - `EPD_GPIO_Init()`：配置为 `OUTPUT` 并拉高。
-  - `EPD_GPIO_Uninit()` 断电策略（2026-12-19 方案 C，`EPD_KeepPanelPower()`）：
-    - **UC8179 且有 EN**：**不切断 EN**（保持强高、面板 VDD 不掉电）。芯片已在 `sleep()` 进入 DSLP，
-      输出浮空，靠 VDD 维持像素电荷；引脚固定在静态空闲电平避免漏电：
-      `EN=HIGH`、`RST=HIGH`（**拉低会退出 DSLP 并复位**）、`CS=HIGH`（未选中）、`DC=低`、`MOSI=低`、`SCLK=低`、
-      `BS=低`（非 0xFF 时）、`BUSY/LED=DEFAULT`。实测拉低 EN 断电或带电复位都会导致断连后发灰/竖直分块
-      （IMG_6979/IMG_6980）；DSLP 电流典型约 0.5 µA。
+  - `EPD_GPIO_Uninit()` 断电策略（2026-12-19 方案 D，`EPD_KeepPanelPower()`）：
+    - **UC8179 且有 EN**：**不切断 EN**（保持强高、面板 VDD 不掉电）。刷新后保持 PON 不 POF/DSLP，
+      引脚固定在静态空闲电平避免漏电：`EN=HIGH`、`RST=HIGH`（拉低会复位）、`CS=HIGH`（未选中）、
+      `DC=低`、`MOSI=低`、`SCLK=低`、`BS=低`（非 0xFF 时）、`BUSY/LED=DEFAULT`。
+      实测拉低 EN 断电、POF/DSLP、或局部模式刷新都会导致黑度偏灰/断连后发灰（IMG_6979/IMG_6980）。
     - **其它驱动**（UC8159/UC8176/JD79665/JD79668/SSD16xx 等）或 UC8179 无 EN：有 EN 时先拉低 EN 断电、
       `nrf_delay_ms(2)` 后 `nrf_drv_spi_uninit()`，再释放控制线 `DEFAULT`，`EN` 保持 `OUTPUT` 低；无 EN 时维持
       旧顺序（先拉低 DC/CS/RST 再 `DEFAULT`）。
+  - 断连/GUI 刷新尾部的休眠策略见 `EPD/EPD_service.c`：`on_disconnect()` 与 `epd_gui_update()` 对
+    `DRV_IC_UC8179` **不调用 `sleep()`**（断连对面板零动作）；显式 `EPD_CMD_SLEEP(0x06)` 仍 `POF → DSLP`。
   - 当前生效型号由 `EPD_GPIO_Load()` / `epd_init()` 写入 `m_active_model`，供 `EPD_GPIO_Uninit()` 判定。
   - `pinMode(..., DEFAULT)` 对 `0xFF` 是非法引脚：`EPD_GPIO_Uninit()` 已对 `EN`/`BS`/`LED` 做 `!= 0xFF` 保护，
     新配置也不要把 `0xFF` 留给这些脚。
@@ -144,11 +145,18 @@ typedef struct epd_driver {
 UC8159 的 4bpp 打包在 `UC8159_SendPixel()`：每字节两个像素，`0x04`=红 `0x00`=黑 `0x03`=白。
 前端 `convertUC8159()` 做的是同一件事 —— **两边必须同步改**，否则 UC8159 系列图会花。
 
-**UC8179 初始化（`DRV_IC_UC8179`，`UC81xx_Init()` 独立分支，2026-12-19）**：按官方 V2 时序
-（Waveshare 5.83" e-Paper (B) V2）—— `PWR(0x01)=07 07 3F 3F` → `PON(0x04)` + 等 BUSY →
+**UC8179 初始化与写入（`DRV_IC_UC8179`，`UC81xx_Init()` 独立分支，2026-12-19；对照 `linchbeta/inkboard epd_driver_uc8179.cpp`）**：
+按官方 V2 时序（Waveshare 5.83" e-Paper (B) V2）—— `PWR(0x01)=07 07 3F 3F` → `PON(0x04)` + 等 BUSY →
 `PSR(0x00)`（BWR `0x0F` / BW `0x1F`）→ `TRES(0x61)`（按 `width/height` 大端）→
 `DUSPI(0x15)=0x00` → `CDI(0x50)`（BWR `11 07` / BW `21 07`，**2 字节**）→ `TCON(0x60)=0x22`。
-注意 `PON` 在 PSR/TRES/CDI 之前，不能沿用默认分支“末尾统一 PON”的顺序；`CDI` 不能写成单字节。
+**不发 `PTL(0x90)`/`PTIN(0x91)`/`PTOUT(0x92)`**：`PTL` 只在 PTIN/PTOUT 局部窗口上下文里用，正常模式下发它会让
+刷新按局部/受限窗口执行，黑像素驱动不足（黑字偏灰，尤其接 POF/DSLP 后更灰）。
+- 整屏写显存：`UC81xx_WriteRam()` 首块只发 `DTM1(0x10)`/`DTM2(0x13)` 命令，随后连续 `EPD_WriteData`。
+- 刷新：`UC81xx_Refresh()` 对 UC8179 走 `PON → DRF(0x12) → delay(100) → wait BUSY`，**不发 PTL、不发 POF**（保持 PON 输出/VCOM 激活）。
+- GUI（日历/时钟）分页渲染：`EPD_service.c` 的 `epd_gui_update()` 对 UC8179 用 `epd_gui_plane_write()` 两遍
+  `DrawGUI`：第一遍整屏黑面流式写 DTM1，三色第二遍整屏彩面流式写 DTM2（77,760 B 放不进 nRF52811 RAM，只能重绘）。
+  不要退回“每页 PTIN/PTL/PTOUT + `UC8176_WriteImage`”旧路径。
+- 休眠：仅显式 `SLEEP` 走 `POF(0x02) → delay(100) → DSLP(0x07 0xA5)`。
 
 **UC8179 红面极性（关键，防止清屏/全红变白/全红）**：V2 的 `CDI` 首字节 DDX[1:0]=01 时，BWR 的
 DTM2 高有效（`0=无红、1=红`）；而本固件/BLE 协议红面缓冲沿用旧语义（`0=红、1=无红`，Worker

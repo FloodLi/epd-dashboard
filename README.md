@@ -27,7 +27,7 @@
 
 | # | 尺寸 | 分辨率（面板原生） | 颜色 | 驱动 IC | 用途 | 更新来源 | 固件支持状态 |
 |---|---|---|---|---|---|---|---|
-| P1 | 5.83" | 648 × 480 | 黑白红 | UC8179 | 主力信息屏 | Cloudflare Worker（定时 + 手动） | 代码已内置；2026-12-19 已补官方 V2 初始化、修复红面极性（清屏全红）并改为断连保持供电（方案 C），待上机验证；分页显示问题见修复计划 |
+| P1 | 5.83" | 648 × 480 | 黑白红 | UC8179 | 主力信息屏 | Cloudflare Worker（定时 + 手动） | 代码已内置；2026-12-19 已补官方 V2 初始化、修复红面极性（清屏全红），并对照 inkboard 驱动改为整屏流式写入（去 PTIN/PTL/PTOUT）+ 保持 PON、断连不影响面板（方案 D），待上机验证；分页显示问题见修复计划 |
 | P2 | 3.98" | 552 × 768 | 黑白红黄 | JD79665 | 相册显示 | 仅本地 NAS（不走公网 Worker） | 缺 552×768 型号与 GSST/LUT（总计划 Phase 4） |
 | P3 | 2.9" | 296 × 128 | 黑白红 | SSD1675A | 时间、日历 | 本地 / 待定 | 待加型号（总计划 Phase 5） |
 | P4 | 2.9" | 296 × 128 | 黑白 | SSD1608 | 时间、日历 | 本地 / 待定 | 需新驱动分支 + 时钟局刷（独立实施计划） |
@@ -68,7 +68,7 @@ epd-dashboard/
 | `EPD-nRF5-selfuse/` 固件 | 已有基础与 CI | 日历/时钟/图片模式、BLE 协议、OTA；新增屏幕与修复按 `Doc/` 计划推进 |
 | `worker/` | Phase 0~3 + Phase 5 代码已实现，待部署/真机验证 | 渲染（8 个模板：weather/calendar/dashboard/todo/agenda/timetable/datecard/poetry，648×480 三色）+ 彩云归一化 + 服务端（D1 schema、`/api/devices`、`/api/refresh`、`/api/status`、`/api/weather`、`/api/preview`、`/api/scan`、Gateway DO 串行队列、WS 协议、`scheduled`）+ 管理页与 Web Bluetooth 直推（`public/`、`src/ble/`）+ 可选失败告警；单测 62/62 通过；GitHub Actions 部署工作流已配置；`tsc --noEmit`/`wrangler dev`/云端 D1 建表与真实浏览器直推待验证；部署步骤见 [`worker/README.md`](./worker/README.md)，计划见 [`Doc/PLAN-Worker.md`](./Doc/PLAN-Worker.md) |
 | `esp32/` | 规划中（空目录） | WS 协议契约已由 `Doc/PLAN-Worker.md` §7 定死，专项固件计划待立项；见 [`esp32/AGENTS.md`](./esp32/AGENTS.md) |
-| P1 5.83" UC8179 | 待上机验证 / 修复中 | 2026-12-19 已补官方 V2 初始化（PWR/TRES/0x15/CDI/TCON）、修复红面极性取反（CDI=11/21 07 + 红面 DTM2 取反，解决清屏/全黑变全红），断连改为保持 EN 供电 + DSLP（方案 C，替代无效的方案 A），待 CI 构建/烧录验证；分页显示问题修复计划见 [`Doc/PLAN-UC8179-583-display-fix.md`](./Doc/PLAN-UC8179-583-display-fix.md)、断连发灰见 [`Doc/PLAN-UC8179-583-disconnect-contrast.md`](./Doc/PLAN-UC8179-583-disconnect-contrast.md) |
+| P1 5.83" UC8179 | 待上机验证 / 修复中 | 2026-12-19：V2 初始化 + 红面极性修复；对照 inkboard 参考驱动改为整屏 DTM1/DTM2 流式写入（去掉 GUI 每页 PTIN/PTL/PTOUT 与刷新前 PTL）以修复黑字偏灰，刷新后保持 PON、断连/重连不对面板做任何动作（方案 D，替代无效的方案 A/C），待 CI 构建/烧录验证；分页显示问题修复计划见 [`Doc/PLAN-UC8179-583-display-fix.md`](./Doc/PLAN-UC8179-583-display-fix.md)、黑度/断连发灰见 [`Doc/PLAN-UC8179-583-disconnect-contrast.md`](./Doc/PLAN-UC8179-583-disconnect-contrast.md) |
 | P4 2.9" SSD1608 | 计划中 | 时钟 + 局部刷新实施计划见 [`Doc/PLAN-SSD1608-290-clock-partial.md`](./Doc/PLAN-SSD1608-290-clock-partial.md) |
 
 Worker 计划分阶段推进：**Phase 0** 工程骨架与渲染原语 → **Phase 1** weather 模板与彩云接入 → **Phase 2** D1 / DO / Cron / WS 服务端 → **Phase 3** 管理页与 Web Bluetooth 直推（代码已实现，待浏览器/真机验证）→ **Phase 4** 端到端联调（依赖 esp32c3）→ **Phase 5** 其余模板与收尾（代码已实现，单测 62/62；Phase 4 依赖 esp32c3 跳过）。

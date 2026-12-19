@@ -4,7 +4,7 @@
 > 关联计划：[PLAN.md](./PLAN.md)（Phase 2 P1）、[PLAN-UC8179-583-display-fix.md](./PLAN-UC8179-583-display-fix.md)、[PLAN-Worker.md](./PLAN-Worker.md)
 > 硬件：nRF52811 + UC8179 5.83" 648×480 黑白红（BWR，型号 ID `0x10`，`en_pin` 有效）
 > 计划创建：2026-12-19
-> 状态（2026-12-19 更新）：**方案 A（仅调整断电顺序）经真机验证无效**；已改为**方案 C：断连/刷新尾部保持 EN 供电 + 芯片 DSLP + 引脚静态空闲电平**，已合入 `EPD-nRF5-selfuse/EPD/EPD_driver.c`，待 CI 构建与真机验证
+> 状态（2026-12-19 第二轮更新）：**方案 C（DSLP + 保持 EN 供电）真机仍会发灰**；已结合参考驱动 `linchbeta/inkboard epd_driver_uc8179.cpp` 改为**方案 D**：整屏 DTM1/DTM2 流式写入（不用 PTIN/PTL/PTOUT，修复黑度偏灰）+ 刷新后保持 PON（不 POF/DSLP）+ 断连不做任何面板动作（`EPD_GPIO_Uninit` 仍保持 EN 高与静态引脚电平）。已合入固件，待 CI 构建与真机验证
 > 约束：**本机不编译固件、不装依赖**（构建在 CI 或另一台 build 机器）
 
 ---
@@ -20,8 +20,21 @@
 | 5 | **全屏纯黑测试图**：BLE 连接时 / 断开 BLE 后 | 连接时整屏纯黑正常；断开后同一张图沿竖直分界线裂成两块，两侧黑度相差约 20~25 级（IMG_6979，分界线贯穿高度、**不在画面正中**） | 连接态面板/初始化/LUT/模板均正常；发灰只发生在断连动作之后 |
 | 6 | **方案 A 真机验证（先断 EN 再释放引脚）** | **发灰/分块依旧，未解决**（用户反馈“方案 A 无效，仍发灰”） | 排除“在面板带电时拉低 RST 复位芯片”这一假设 |
 | 7 | 拔排线（不改变 MCU 侧供电/信号，仅让面板离开系统） | 显示正常，保持深黑 | 只要 UC8179 仍由 VDD 供电并停在 DSLP，像素电荷就能保持 |
+| 8 | **方案 C（保持 EN 供电 + DSLP）真机验证** | **仍变灰、黑色不够黑**（用户反馈） | 说明仅保供电不够：根因还包含刷新波形本身未把黑像素驱动到位（见 1.4） |
+| 9 | 对照参考驱动 `linchbeta/inkboard epd_driver_uc8179.cpp` | 参考实现纯 DTM1/DTM2 顺序整屏写入、无 PTIN/PTL/PTOUT，刷新 PON→DRF→(POF/DSLP) | 本固件 GUI 每页 PTIN/PTL/PTOUT + 刷新前 PTL 使刷新按局部模式执行，波形驱动不足 → 黑灰；POF/DSLP 后弛豫更明显 |
 
-结论：发灰的根因不是复位时序，而是**断连/刷新结束时把 EN 拉低、切断了 UC8179 的 VDD**。芯片在 `sleep()` 已发 `POF` + `DSLP`，其输出级（源极/栅极/VCOM/边框）被释放为浮空高阻，靠这一浮空态维持像素电荷；一旦 VDD 掉电，输出级与 DCDC 崩溃，浮空高阻不再成立，像素电荷经驱动管泄放，画面变灰或沿面板分块（IMG_6979）。
+结论（最终）：两个问题同源——**刷新没有按整屏波形把像素驱动到饱和**。原因有三：
+1. GUI（日历/时钟）每页用 `PTIN(0x91) → PTL(0x90) 局部窗口 → DTM1/DTM2 → PTOUT(0x92)` 写入，`UC81xx_Refresh()` 又在 DRF 前发 `PTL(0x90)`。`PTL` 属于 PTIN/PTOUT 局部上下文，正常模式下发它会按局部/受限窗口刷新，OTP 全屏 LUT 未完整作用，黑像素只被驱动到“灰”而不是饱和黑。
+2. 刷新尾部随后 `sleep()`（POF → DSLP）把源/栅/VCOM 释放为浮空，未充分翻转的像素继续弛豫，所以断连/刷新结束后比刚刷完更灰。
+3. 断电（拉低 EN）会直接使输出级崩溃（IMG_6979 的前期结论仍成立），但保持 EN 供电只是必要条件，不是充分条件。
+
+### 1.4 参考驱动对照（`linchbeta/inkboard` `firmware/src/epd_driver_uc8179.cpp`）
+
+- 初始化：`PWR(0x01)=07 07 3F 3F` → `PSR(0x00)=0x0F`（BWR，OTP LUT，KWR 模式）→ `TRES(0x61)` → `0x15=00` → `CDI(0x50)=0x77`（或其等价极性，配红面取反）→ `TCON(0x60)=0x22`；**不设窗口**。
+- 整屏写图：直接 `DTM1(0x10)` 全屏黑面 → `DTM2(0x13)` 全屏彩面，**没有 `0x91/0x90/0x92`**；参考代码注释明确 `PTIN` 只用于局部区域更新，整屏写不要包裹。
+- 刷新：`PON(0x04)` → 等 BUSY → `DRF(0x12)` → delay(100) → 等 BUSY →（参考做 `POF`，本固件改为保持 PON）。
+- 休眠：`POF(0x02)` → `DSLP(0x07 0xA5)`，参考只在 `epdSleep()` 里做。
+- 驱动电压/时序与本固件 V2 初始化一致（`PWR 07 07 3F 3F`、`PSR 0x0F`、`TCON 0x22`），差异只在写入/刷新方式。
 
 ### 1.1 断连/刷新尾部实际执行的代码
 
@@ -62,12 +75,23 @@ static void on_disconnect(ble_epd_t* p_epd, ble_evt_t* p_ble_evt) {
 
 ---
 
-## 3. 最终方案 C（已合入 `EPD/EPD_driver.c`）
+## 3. 最终方案 D（已合入，2026-12-19 第二轮）
 
-### 3.1 改动点
+在方案 C 基础上再改三处（详见 `PLAN-UC8179-583-display-fix.md` 第二轮追加）：
 
-1. 记录当前生效型号：新增 `static epd_model_t* m_active_model`；`EPD_GPIO_Load()` 按 `cfg->model_id` 查表（新增 `epd_find_model()`）设置，`epd_init()` 也同步设置。
-2. 新增判定：
+1. **整屏流式写显存（修复黑度）**：
+   - `UC81xx_Init()` UC8179 分支不再发 `PTL(0x90)` 设窗口。
+   - `UC81xx_Refresh()` UC8179 分支：`PON → DRF → delay(100) → wait BUSY`，**不发 PTL、不发 POF**；不再 `SetWindow`。
+   - `UC81xx_WriteRam()` 对 UC8179 首块不发 `SetWindow`，只发 DTM1/DTM2 命令。
+   - GUI（日历/时钟）在 `epd_gui_update()` 对 UC8179 改为两遍整屏渲染流式写入：第一遍 `DrawGUI` 只写黑面到 DTM1，三色第二遍只写彩面到 DTM2（`epd_gui_plane_write()` 按 ≤64 B 块调 `write_ram`，全程无 PTIN/PTL/PTOUT）。
+2. **刷新后保持 PON**：不立即 POF/DSLP，输出与 VCOM 持续激活；`epd_gui_update()` 对 UC8179 不调用 `sleep()`。
+3. **断连对面板零动作**：`on_disconnect()` 对 UC8179 跳过 `sleep()`（不发 POF/DSLP、不改控制线），仅 `EPD_GPIO_Uninit()` 保持 EN 高与 RST/CS 高等静态空闲电平；BLE 连接/断开/重连不再改变显示。
+
+显式 `SLEEP(0x06)` 仍执行 `POF → DSLP`（此时用户主动要求休眠）。若上机确认 POF/DSLP 不再发灰，可在 Refresh 尾部加回 POF 降低待机功耗。
+
+### 3.1 早期方案 C 记录（已被方案 D 取代）
+
+- 新增判定：
 
 ```c
 static bool EPD_KeepPanelPower(void) {
@@ -75,27 +99,9 @@ static bool EPD_KeepPanelPower(void) {
 }
 ```
 
-3. `EPD_GPIO_Uninit()`：先 `EPD_LED_OFF()`、`nrf_drv_spi_uninit(&spi)`；若 `EPD_KeepPanelPower()` 为真，**不切断 EN**，而是把引脚固定在静态空闲电平后返回：
-
-```c
-if (EPD_KeepPanelPower()) {
-    // UC8179：保持面板供电（芯片已在 sleep() 中进入 DSLP，输出已释放为浮空）。
-    // 引脚静态空闲电平：RST 高（拉低会退出 DSLP 并复位）、BS 低（4 线 SPI）、
-    // CS 高（未选中）、DC/SCLK/MOSI 低；EN 保持强高。
-    pinMode(EPD_EN_PIN, OUTPUT);   digitalWrite(EPD_EN_PIN, HIGH);
-    pinMode(EPD_RST_PIN, OUTPUT);  digitalWrite(EPD_RST_PIN, HIGH);
-    pinMode(EPD_CS_PIN, OUTPUT);   digitalWrite(EPD_CS_PIN, HIGH);
-    pinMode(EPD_DC_PIN, OUTPUT);   digitalWrite(EPD_DC_PIN, LOW);
-    pinMode(EPD_MOSI_PIN, OUTPUT); digitalWrite(EPD_MOSI_PIN, LOW);
-    pinMode(EPD_SCLK_PIN, OUTPUT); digitalWrite(EPD_SCLK_PIN, LOW);
-    if (EPD_BS_PIN != 0xFF) { pinMode(EPD_BS_PIN, OUTPUT); digitalWrite(EPD_BS_PIN, LOW); }
-    pinMode(EPD_BUSY_PIN, DEFAULT);
-    if (EPD_LED_PIN != 0xFF) pinMode(EPD_LED_PIN, DEFAULT);
-    return;
-}
-```
-
-4. 其它驱动（UC8159/UC8176/JD79665/JD79668/SSD16xx 等）以及无 EN 的板子：仍沿用方案 A / 原逻辑（有 EN 先断电再释放引脚，EN 保持输出低；无 EN 先拉低 DC/CS/RST 再 `DEFAULT`）。
+- `EPD_GPIO_Uninit()` 不切断 EN，引脚固定静态空闲电平：`EN=高、RST=高、CS=高、DC/MOSI/SCLK/BS=低、BUSY/LED=DEFAULT`。
+- 其它驱动仍沿用方案 A（有 EN 先断电再释放引脚、EN 保持输出低）；无 EN 维持原逻辑。
+- 真机验证：仅此改动仍发灰（见 §1 表第 8 行），需叠加方案 D 的整屏写入/保持 PON。
 
 ### 3.2 调用点影响核对
 
@@ -139,15 +145,19 @@ if (EPD_KeepPanelPower()) {
 | P-2 | 全屏纯黑隔离测试（IMG_6979） | ✅ | 连接态正常；断开后竖直分块 |
 | A-1 | 方案 A：仅调整 `EPD_GPIO_Uninit()` 断电顺序 | ✅ | 已合入并真机验证：**无效**，发灰依旧 |
 | C-1 | 根因重新定位：VDD 掉电导致输出级崩溃 | ✅ | 数据手册 + 拔排线对照 + 方案 A 排除复位假设 |
-| C-2 | 方案 C：UC8179 断连保持 EN 高 + DSLP + 引脚静态空闲电平 | ✅ | 2026-12-19 已合入 `EPD_driver.c`（`EPD_KeepPanelPower`/`epd_find_model`/`m_active_model`） |
-| C-3 | 通过 GitHub Actions 手动触发固件构建，产出 `*-full.hex` / `*-ota.zip` | ⬜ | 本机不 build |
-| C-4 | 烧录/OTA 到 P1 真机，按 §4.1 验证（A1~A4） | ⬜ | |
-| C-5 | 回归测试（清屏、全黑、红白、重载配置、OTA、颜色回归 A6） | ⬜ | |
+| C-2 | 方案 C：UC8179 断连保持 EN 高 + DSLP + 引脚静态空闲电平 | ✅ | 已合入 `EPD_driver.c`；真机验证：**仍发灰/黑度不足**（仅保供电不够） |
+| D-1 | 对照 inkboard 参考驱动：整屏 DTM1/DTM2 流式写入，去 PTIN/PTL/PTOUT | ✅ | 2026-12-19 第二轮：`EPD_service.c` 两遍渲染 + `UC81xx_WriteRam/Init/Refresh` 去 PTL |
+| D-2 | 刷新后保持 PON，不 POF/DSLP；断连/GUI 更新不再调 `sleep()` | ✅ | 断连对面板零动作；显式 SLEEP 仍 POF→DSLP |
+| D-3 | 通过 GitHub Actions 手动触发固件构建，产出 `*-full.hex` / `*-ota.zip` | ⬜ | 本机不 build |
+| D-4 | 烧录/OTA 到 P1 真机验证：黑字够黑、断连不发灰、红色正确、清屏白/全黑黑、重连与日历/时钟刷新正常 | ⬜ | 重点：日历/时钟走两遍渲染新路径，测耗时与是否掉帧 |
+| D-5 | 回归：配置擦除/重载、OTA、其它驱动（未改动路径）不受影响 | ⬜ | |
 
 ---
 
 ## 6. 风险、回滚与待确认
 
-- **风险**：保持 EN 供电后，若面板或转接板在 EN 为高时有其它漏电路径，待机电流可能高于 DSLP 典型值；需 A4 实测。若实测电流不可接受，可再评估硬件上 EN 与 VDD 分离/低功耗开关（软件无法兼顾“保持画面”与“完全断电”）。
-- **回滚**：回退 `EPD_driver.c` 中 `EPD_KeepPanelPower()` 分支与 `m_active_model` 相关改动即可恢复方案 A；不改协议、型号 ID、模板与 Worker 代码。
-- **待办**：C-3~C-5 需用户 commit/push 后经 GitHub Actions 手动触发固件构建并烧录真机验证。
+- **功耗**：方案 D 刷新后保持 PON（输出/VCOM/升压激活），待机电流高于 POF/DSLP（DSLP 典型约 0.5 µA，最大约 1.1 µA）；P1 为常供电信息屏，先优先画面稳定。若后续验证 POF/DSLP 不再发灰，可在 Refresh 尾部加回 POF 并在断连时进入 DSLP。
+- **渲染时间**：UC8179 GUI 两遍渲染（黑面/彩面各一遍）使日历/时钟刷新时间约翻倍；WDT 60 s 足够，但 CLOCK 模式每分钟刷新需实测是否影响 BLE 交互。
+- **风险**：保持 EN 供电时若转接板有其它漏电路径，待机电流可能更高，需实测；显式 `SLEEP(0x06)` 仍是低功耗路径。
+- **回滚**：回退 `EPD_service.c` 的 `gui_plane_t/epd_gui_plane_write` 与 `sleep()` 条件、`UC81xx.c` 的 Refresh/WriteRam/Init 分支即可恢复上一版；不改协议、型号 ID、模板与 Worker。
+- **待办**：D-3~D-5 需用户 commit/push 后经 GitHub Actions 手动触发固件构建并烧录真机验证。

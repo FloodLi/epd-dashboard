@@ -55,6 +55,41 @@ static uint32_t rle_decompress_from(const uint8_t* src, uint32_t src_len, uint32
     return dst_pos;
 }
 
+// UC8179 整屏流式写显存（GUI 分页渲染用）：
+// 参考驱动（linchbeta/inkboard epd_driver_uc8179.cpp）写整屏时直接 DTM1/DTM2 顺序
+// 写入，全程不用 PTIN/PTOUT/PTL，再 PON → DRF 整屏刷新。原先 GUI 每页都用
+// PTIN/PTL/PTOUT 局部窗口写入，局部模式/窗口残留会让刷新黑度不足（黑字偏灰），
+// 所以对 UC8179 改为：先整屏刷一遍只写黑面到 DTM1，再整屏刷一遍只写彩面到 DTM2。
+// 648×480 两平面共 77,760 B 超过 nRF52811 RAM，只能分两遍重绘换取整屏连续写入。
+typedef struct {
+    epd_model_t* epd;
+    bool color;     // false: 黑白平面；true: 彩色平面
+    bool started;   // 是否已发过 DTM 命令（首块 begin=true）
+    uint16_t next_y;
+} gui_plane_t;
+
+static void epd_gui_plane_write(void* user_data, uint8_t* black, uint8_t* color, uint16_t x, uint16_t y,
+                                uint16_t w, uint16_t h) {
+    static uint8_t fill[64];
+    gui_plane_t* ctx = (gui_plane_t*)user_data;
+    epd_model_t* epd = ctx->epd;
+    uint8_t* src = ctx->color ? color : black;
+
+    if (x != 0 || w != epd->width || y != ctx->next_y) return;  // 只接受整屏连续分页
+    ctx->next_y += h;
+
+    uint32_t len = (uint32_t)(w / 8) * h;
+    while (len > 0) {
+        uint8_t n = len > sizeof(fill) ? (uint8_t)sizeof(fill) : (uint8_t)len;
+        uint8_t* p = src ? src : fill;
+        if (src == NULL) memset(fill, 0xFF, n);  // 空平面按白色/无红填充
+        epd->drv->write_ram(epd, !ctx->started, !ctx->color, p, n);
+        ctx->started = true;
+        if (src) src += n;
+        len -= n;
+    }
+}
+
 static void epd_gui_update(void* p_event_data, uint16_t event_size) {
     epd_gui_update_event_t* event = (epd_gui_update_event_t*)p_event_data;
     ble_epd_t* p_epd = event->p_epd;
@@ -76,10 +111,23 @@ static void epd_gui_update(void* p_event_data, uint16_t event_size) {
     uint32_t err_code = sd_ble_gap_device_name_get((uint8_t*)data.ssid, &dev_name_len);
     if (err_code == NRF_SUCCESS && dev_name_len > 0) data.ssid[dev_name_len] = '\0';
 
-    DrawGUI(&data, (buffer_callback)epd->drv->write_image, epd);
+    if (epd->ic == DRV_IC_UC8179) {
+        gui_plane_t plane = {epd, false, false, 0};
+        DrawGUI(&data, epd_gui_plane_write, &plane);
+        if (epd->color == COLOR_BWR) {
+            gui_plane_t color_plane = {epd, true, false, 0};
+            DrawGUI(&data, epd_gui_plane_write, &color_plane);
+        }
+    } else {
+        DrawGUI(&data, (buffer_callback)epd->drv->write_image, epd);
+    }
     epd->drv->refresh(epd);
-    epd->drv->sleep(epd);
-    nrf_delay_ms(200);  // for sleep
+    if (epd->ic != DRV_IC_UC8179) {
+        epd->drv->sleep(epd);
+        nrf_delay_ms(200);  // for sleep
+    }
+    // UC8179：刷新后保持 PON（输出/VCOM 激活），不进入 DSLP；断连同样不做任何面板动作，
+    // 保证蓝牙连接/断开不影响显示；只有显式 SLEEP 命令才 POF → DSLP。
     EPD_GPIO_Uninit();
 
     app_feed_wdt();
@@ -103,7 +151,10 @@ static void on_connect(ble_epd_t* p_epd, ble_evt_t* p_ble_evt) {
 static void on_disconnect(ble_epd_t* p_epd, ble_evt_t* p_ble_evt) {
     UNUSED_PARAMETER(p_ble_evt);
     p_epd->conn_handle = BLE_CONN_HANDLE_INVALID;
-    if (p_epd->epd) {
+    // UC8179：断连不对面板做任何动作（不发 POF/DSLP、不改控制线、不触发刷新），
+    // 画面保持在 Refresh 后的 PON 活跃驱动状态（EN 仍由 EPD_GPIO_Uninit 保持高供电），
+    // 保证蓝牙断开/重连不影响显示；只有显式 SLEEP 命令才进 DSLP。
+    if (p_epd->epd && p_epd->epd->ic != DRV_IC_UC8179) {
         p_epd->epd->drv->sleep(p_epd->epd);
         nrf_delay_ms(200);  // for sleep
     }

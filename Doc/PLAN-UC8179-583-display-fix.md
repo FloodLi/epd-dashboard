@@ -123,7 +123,7 @@
 | A2 | 启动日志确认无 DOG 复位 | ⬜ | 预期通过 |
 | A3 | 图片模式验证下半可显示 | ⬜ | 预期通过 |
 | A4 | 记录单次渲染耗时 | ⬜ | |
-| B1 | `UC8176_WriteImage` 去 PTIN/PTOUT | ⬜ | **核心修复** |
+| B1 | GUI 分页去 PTIN/PTOUT，改整屏流式写入（无 PTL/PTIN/PTOUT） | ✅ | 2026-12-19 第二轮：见 `EPD_service.c` 两遍渲染 + `UC81xx_Refresh` 去 PTL；待上机验证黑度 |
 | B2 | 编译烧录验证日历 | ⬜ | |
 | B3 | 验证时钟 | ⬜ | |
 | C1 | 页高按 8 对齐 | ⬜ | 视 B 结果 |
@@ -149,7 +149,24 @@
 - 同批按 `PLAN-UC8179-583-disconnect-contrast.md` 方案 C 修改 `EPD_GPIO_Uninit()`：UC8179 断连/刷新尾部**保持 EN 供电**（DSLP + 引脚静态空闲电平），替代已证实无效的方案 A。
 - 两项均不改型号 ID、BLE 协议与模板；上机后回归 §3 Phase E（整屏日历/时钟、三色、清屏、图片、休眠、OTA）。
 
-**总体进度：0 / 17 任务完成**
+**追加（2026-12-19 第二轮，对照参考驱动 linchbeta/inkboard `epd_driver_uc8179.cpp`，待 CI 构建 + 真机验证）**：
+- 现象：红面极性修好后仍“黑字偏灰、不够黑”；断连后进一步变灰。
+- 对照结论（与参考驱动的差异）：
+  1. 参考驱动整屏写显存是**纯 DTM1(0x10) / DTM2(0x13) 顺序流式写入**，全程不发 `PTIN(0x91)/PTL(0x90)/PTOUT(0x92)`，刷新也不在 DRF 前发 `PTL`；本固件 GUI（日历/时钟）走 `UC8176_WriteImage`，每页 `PTIN → PTL 局部窗口 → DTM1/DTM2 → PTOUT`，且 `UC81xx_Refresh` 在 DRF 前又发一次 `PTL(0x90)`。`PTL` 属于 PTIN/PTOUT 局部窗口上下文，在正常模式下发它会让刷新按局部模式/受限窗口执行，波形驱动不足 → 黑度偏灰；之后 POF/DSLP 输出浮空，未充分翻转的像素继续弛豫 → 断连后更灰。
+  2. 参考驱动刷新时序为 `PON → DRF → delay → wait BUSY`（其后可 POF；本固件为进一步保证断连无影响，刷新后保持 PON 不 POF）。
+- 本轮修改：
+  - `EPD/UC81xx.c`：
+    - `UC81xx_Init()` 的 UC8179 分支去掉末尾 `UC81xx_SetWindow()`（不再发 PTL）；注册仍为 Waveshare V2 官方值（`PWR 07 07 3F 3F`、`PON`、`PSR 0F/1F`、`TRES`、`0x15=00`、`CDI 11 07 (BWR) / 21 07 (BW)`、`TCON 22`），红面取反语义保留。
+    - `UC81xx_Refresh()` 增加 UC8179 分支：`PON → DRF → delay(100) → wait BUSY(UINT16_MAX)`，**不发 PTL、不发 POF**（保持 PON 输出/VCOM 激活）；其它 IC 仍走原 `SetWindow → DRF` 逻辑。
+    - `UC81xx_WriteRam()` 去掉对 UC8179 的 `SetWindow`（首块只发 DTM1/DTM2 命令）；其它 UC81xx 维持原行为。红面 `UC81xx_WriteDataInvert()` 保留。
+    - `UC81xx_PowerOn/PowerOff` 等待 BUSY 超时 200 → 500（与参考一致，实际 BUSY 释放即退出，不增加正常耗时）。
+  - `EPD/EPD_service.c`：
+    - 新增 `gui_plane_t` + `epd_gui_plane_write()`：GUI 分页回调改为**整屏连续流式写**（每块 ≤64 B 调 `write_ram`，`begin` 只在首块为真），无 PTIN/PTL/PTOUT/窗口命令。
+    - `epd_gui_update()` 对 UC8179 改为两遍渲染：第一遍 `DrawGUI` 把黑面整屏写入 DTM1；三色时第二遍 `DrawGUI` 把彩面整屏写入 DTM2（全屏两平面 77,760 B 超出 nRF52811 RAM，只能重绘换连续写入）；之后 `refresh`。UC8179 不调用 `sleep()`（保持 PON），其它 IC 不变。
+    - `on_disconnect()`：UC8179 跳过 `sleep()`（不发 POF/DSLP、不改控制线），只保留 `EPD_GPIO_Uninit()` 的静态空闲电平与 EN 保持高；断连/重连不再改变面板状态。其它 IC 仍 `sleep()`。
+- 代价/说明：UC8179 刷新后保持 PON（非 POF/DSLP）待机电流高于 DSLP（约 0.5 µA）；CLOCK 模式每分钟刷新、日历零点刷新时 GUI 渲染需两遍（时间约翻倍，WDT 60 s 足够）。显式 `SLEEP(0x06)` 仍执行 `POF → DSLP`。若后续验证 POF/DSLP 不再发灰，可再把 POF 加回 Refresh 尾部以降低待机功耗。
+
+**总体进度：B1 已以“GUI 走整屏流式写入（无 PTIN/PTL/PTOUT）”方式完成，其余 16 项待上机验证**
 
 ---
 

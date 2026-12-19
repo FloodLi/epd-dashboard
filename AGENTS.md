@@ -33,7 +33,7 @@
 
 | 屏 | 型号 ID | 驱动 IC 枚举 | 状态 |
 |---|---|---|---|
-| P1 UC8179 648×480 BWR | 复用 `0x10`（三色）/ `0x11`（黑白） | 已有 `DRV_IC_UC8179 = 0x12` | 代码已内置；2026-12-19 已按官方 V2 补齐初始化并修复红面极性（CDI=11/21 07 + 红面 DTM2 取反），断连改为保持 EN 供电 + DSLP + 引脚静态空闲电平，待 CI 构建 + 上机验证；分页显示问题见 `Doc/PLAN-UC8179-583-display-fix.md` |
+| P1 UC8179 648×480 BWR | 复用 `0x10`（三色）/ `0x11`（黑白） | 已有 `DRV_IC_UC8179 = 0x12` | 代码已内置；2026-12-19 已按官方 V2 补齐初始化、修复红面极性、对照 inkboard 参考驱动改为整屏 DTM1/DTM2 流式写入（去 PTIN/PTL/PTOUT）并在刷新后保持 PON、断连不对面板做动作，待 CI 构建 + 上机验证（黑度/断连发灰）；分页显示问题见 `Doc/PLAN-UC8179-583-display-fix.md` |
 | P2 JD79665 552×768 BWRY | 新 `0x13`（计划） | 已有 `DRV_IC_JD79665 = 0x31` | 缺 552×768 型号与 GSST/LUT（`Doc/PLAN.md` Phase 4） |
 | P3 SSD1675A 296×128 BWR | 新 `0x14`（计划） | 复用 SSD16xx 默认分支（按需新增） | 待加型号（`Doc/PLAN.md` Phase 5） |
 | P4 SSD1608 296×128 BW | 新 `0x12` | 新增 `DRV_IC_SSD1608 = 0x22` | 需新驱动分支 + 时钟局刷（`Doc/PLAN-SSD1608-290-clock-partial.md`） |
@@ -200,7 +200,7 @@ epd-dashboard/
 |---|---|
 | `Doc/PLAN.md` | 总计划：Phase 0 构建链路、Phase 1 CI 打包、Phase 2 P1 验证、Phase 3 P4 SSD1608、Phase 4 P2 JD79665、Phase 5 P3 SSD1675A、Phase 6 收尾 |
 | `Doc/PLAN-UC8179-583-display-fix.md` | P1 5.83" UC8179 648×480 日历/时钟只显示上半屏的分页渲染修复 |
-| `Doc/PLAN-UC8179-583-disconnect-contrast.md` | P1 5.83" UC8179 断开蓝牙/刷新结束后发灰：方案 A（仅调断电顺序）验证无效，改为**保持 EN 供电 + DSLP + 引脚静态空闲电平**，不改协议；**2026-12-19 已合入固件**，待 CI 构建/真机验证 |
+| `Doc/PLAN-UC8179-583-disconnect-contrast.md` | P1 5.83" UC8179 黑度不足/断开蓝牙后发灰：对照 inkboard 参考驱动，整屏 DTM1/DTM2 流式写入（无 PTIN/PTL/PTOUT）+ 刷新后保持 PON + 断连零面板动作；2026-12-19 已合入固件，待 CI 构建/真机验证 |
 | `Doc/PLAN-SSD1608-290-clock-partial.md` | P4 2.9" SSD1608 128×296 横屏时钟 + 局部刷新（分钟局刷、整 10 分钟全刷）实施计划与进度跟踪 |
 
 ---
